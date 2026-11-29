@@ -41,6 +41,7 @@ declare module 'claude-code' {
       notice: string
       market: string
       source: string
+      store: Shaped<{ query: string; group: string; page: number; open: string; featured: number; isMoving: boolean }>
       /** The Features tab's search text (also what /mmfeatures <mod> sets). */
       featureSearch: string
       installed: Shaped<InstalledState | null>

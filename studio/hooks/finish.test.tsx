@@ -55,8 +55,9 @@ test('big means long or busy, and fireworks stay away from failed tests', async 
   const p = { ...withAction(quick, 'edit'), files: 2, tests: 'passed' as const, now: 61_000 }
   expect(finishSvg(p, 520, true).source).toContain('<animate')
   expect(finishSvg(p, 520, true).source).toContain('files edited')
-  expect(finishSvg(p, 520, false).source).not.toContain('<animate')
-  expect(finishSvg({ ...p, tests: 'failed' }, 520, true).source).not.toContain('<animate')
+  expect(finishSvg(p, 520, false).source).not.toContain('class="fx"')
+  expect(finishSvg({ ...p, tests: 'failed' }, 520, true).source).not.toContain('class="fx"')
+  expect(finishSvg(p, 520, true, false).source).not.toContain('<animate')
 })
 
 test('a long task ends on an open finish card', async ($, on) => {

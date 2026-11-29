@@ -77,7 +77,11 @@ const aurora = (id: string, width: number, height: number, isMoving: boolean): s
     )
     .join('')
 
-  return `<defs>${shades}<clipPath id="${id}clip"><rect width="${width}" height="${height}" rx="16"/></clipPath></defs><g clip-path="url(#${id}clip)"><rect width="${width}" height="${height}" fill="#14122b"/>${lights}${stars}</g>`
+  const shooting = isMoving
+    ? `<g opacity="0"><path d="M${width - 10} 4l34-17" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/><circle cx="${width - 10}" cy="4" r="2.6" fill="#ffffff"/><animateTransform attributeName="transform" type="translate" values="0 0;-190 95;-190 95" keyTimes="0;0.16;1" dur="5.5s" repeatCount="indefinite"/><animate attributeName="opacity" values="1;0.9;0;0" keyTimes="0;0.12;0.17;1" dur="5.5s" repeatCount="indefinite"/></g>`
+    : ''
+
+  return `<defs>${shades}<clipPath id="${id}clip"><rect width="${width}" height="${height}" rx="16"/></clipPath></defs><g clip-path="url(#${id}clip)"><rect width="${width}" height="${height}" fill="#14122b"/>${lights}${stars}${shooting}</g>`
 }
 
 export const bannerSvg = (title: string, subtitle: string, extra: BannerExtra = {}): Picture => {

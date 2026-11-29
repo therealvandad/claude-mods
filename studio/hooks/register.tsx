@@ -750,11 +750,14 @@ export const register: Register = on => {
     const line = lineOf(view)
     const isPinned = await read($, pinned)
     const isFinish = isBig(run)
-    const card = isFinish ? finishSvg(run, width, await isOn($, 'fireworks')) : cardSvg(view, width)
+    const isMoving = await isOn($, 'banners')
+    // a step finished in the last moment lets the ring sweep up to its new place
+    const motion = isMoving && run.state === 'working' ? { seconds: (run.now - run.startedAt) / 1000, fromShare: run.now - run.stepAt < 900 && view.done > 0 ? (view.done - 1) / view.total : null } : undefined
+    const card = isFinish ? finishSvg(run, width, await isOn($, 'fireworks'), isMoving) : cardSvg(view, width, motion)
     const isOpen = isPinned || isFinish
     const kind = await read($, creature)
-    const ring = ringSvg(view.share)
-    const strip = barSvgOf(view.parts, width)
+    const ring = ringSvg(view.share, motion)
+    const strip = barSvgOf(view.parts, width, motion)
     const said = `${line.main}, ${line.side}`
 
     return (
@@ -777,7 +780,7 @@ export const register: Register = on => {
           </Box>
         )}
         <Box gap="sm" alignItems="center">
-          {hasPet && <Svg source={petSvg(now, true, kind)} alt={SAYS[now]} width={66} height={52} isInteractive />}
+          {hasPet && <Svg source={petSvg(now, await isOn($, 'banners'), kind)} alt={SAYS[now]} width={66} height={52} isInteractive />}
           {hasPet && <Text dimColor>{SAYS[now]}</Text>}
           {clockText !== '' && <Text weight="semibold">{clockText}</Text>}
           <Button key="band-go" label="All tools" onPress={() => openGo($)} />

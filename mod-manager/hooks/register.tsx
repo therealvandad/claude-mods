@@ -4,6 +4,8 @@ import type { ElementTable, Hook, Register } from 'claude-code'
 import type { SwitchView } from './pure'
 import type { Bundles, CliState, Installed, InstalledState, LogEntry, Pending, RemoteResult, Step, Tab } from '../types'
 import { CATALOG } from './catalog'
+import { coverSvg, FEATURED, GROUPS, offerOf, PER_PAGE, shelf, storeBannerSvg } from './store'
+import type { Status } from './store'
 import {
   BUNDLE_RE,
   CATEGORIES,
@@ -73,6 +75,7 @@ import {
 type Dollar = Parameters<Hook<'session.start'>>[0]
 
 const PANE = 'mod-manager-main'
+const STORE_PANE = 'mod-manager-store'
 const TABS: readonly (readonly [Tab, string])[] = [
   ['catalog', 'Catalog'],
   ['installed', 'Installed'],
@@ -89,6 +92,7 @@ const presetA = atom({ plugin: 'mod-manager', key: 'preset' } as const, { name: 
 
 const BANNER =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 76" width="420" height="76"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4a3fc4"/><stop offset="1" stop-color="#0d7f76"/></linearGradient></defs><rect width="420" height="76" rx="14" fill="url(#g)"/><path d="M0 58C80 26 150 74 240 44S360 20 420 40L420 58C340 44 300 76 220 66S90 52 0 76Z" fill="#ffffff" fill-opacity="0.12"/><text x="20" y="35" font-family="-apple-system, sans-serif" font-size="22" font-weight="600" fill="#ffffff">Mod manager</text><text x="20" y="57" font-family="-apple-system, sans-serif" font-size="13" fill="#e8e6ff">Settings for your mods</text></svg>'
+const storeA = atom({ plugin: 'mod-manager', key: 'store' } as const, { query: '', group: 'all', page: 0, open: '', featured: 0, isMoving: true }, { shape: 'store-1' })
 const tabA = atom({ plugin: 'mod-manager', key: 'tab' } as const, 'catalog')
 const pageA = atom({ plugin: 'mod-manager', key: 'page' } as const, 0)
 const categoryA = atom({ plugin: 'mod-manager', key: 'category' } as const, 'all')
@@ -231,6 +235,30 @@ const ensureInstalled = async ($: Dollar): Promise<Installed[] | null> => {
   const state = await refreshInstalled($)
 
   return state.error === '' ? state.list : null
+}
+
+// ------------------------------------------------------------------ the store front
+
+type StoreState = { query: string; group: string; page: number; open: string; featured: number; isMoving: boolean }
+
+const setStore = ($: Dollar, change: Partial<StoreState>) => update($, storeA, s => ({ ...s, ...change }))
+
+/** Opens the store at its front, then reads what is installed (a read-only list) if that is not known yet. */
+const openStore = async ($: Dollar) => {
+  const moving = await $.store.get('storeMotion').catch(() => undefined)
+  await setStore($, { open: '', page: 0, query: '', isMoving: moving !== false })
+  await $.ui.open({ id: STORE_PANE, title: 'Mod store' }).catch(() => undefined)
+
+  if ((await installedList($)) === null) {
+    // not waited for: the shelves show at once and the status fills in
+    void refreshInstalled($).catch(() => undefined)
+  }
+}
+
+const flipStoreMotion = async ($: Dollar) => {
+  const isMoving = !(await read($, storeA)).isMoving
+  await setStore($, { isMoving })
+  await $.store.set('storeMotion', isMoving)
 }
 
 // ------------------------------------------------------------------ loading and resetting
@@ -724,6 +752,10 @@ const runCommand = async ($: Dollar, name: string, args: string, origin: unknown
       await $.ui.open({ id: PANE, title: 'Mod manager' }).catch(() => undefined)
 
       return helpText()
+    case 'mmstore':
+      await openStore($)
+
+      return 'Mod store opened. Buttons only put a command in the message box.'
     case 'mmsettings':
       await $.ui.open({ id: 'mod-settings', title: 'Mod manager' }).catch(() => undefined)
 
@@ -862,10 +894,153 @@ export const register: Register = on => {
 
     return (
       <Box flexDirection="column">
-        <Box marginBottom="sm">
+        <Box marginBottom="sm" gap="sm">
           <Button key="open-settings" label="All settings" onPress={() => $.ui.open({ id: 'mod-settings', title: 'Mod manager' })} />
+          <Button key="open-store" label="Mod store" variant="primary" onPress={() => openStore($)} />
         </Box>
         {await next(e)}
+      </Box>
+    )
+  })
+
+  on('ui.render', { component: 'Pane', requestId: STORE_PANE }, async ($, e) => {
+    const ui = $.ui.resolve(e)
+    const { Box, Text, Button, Input } = ui
+    const Svg = e.surface === 'desktop' ? (ui as ElementTable<'desktop'>).Svg : undefined
+    const state = await read($, storeA)
+    const installed = await read($, installedA)
+    const list = installed === null || installed.error !== '' ? null : installed.list
+    const notice = await read($, noticeA)
+    const cols = e.props.bodyColumns
+    // about eight pixels to a cell
+    const px = Math.min(560, Math.max(240, Math.floor(cols * 8) - 24))
+    const perRow = px >= 380 ? 2 : 1
+    const cardPx = Math.floor(px / perRow) - 18
+    const cardCells = Math.max(24, Math.floor((cols - 2) / perRow) - 1)
+    const status = (name: string): Status => statusOf(list, name)
+
+    const Cover = (name: string, category: string, width: number) => {
+      if (Svg === undefined) {
+        return <Text weight="bold">{name}</Text>
+      }
+      const picture = coverSvg(name, category, width, state.isMoving)
+
+      return <Svg source={picture.source} alt={name} width={picture.width} height={picture.height} />
+    }
+
+    const Act = (name: string) => {
+      const offer = offerOf(name, status(name))
+
+      if (offer.verb === null) {
+        return <Text color={offer.kind === 'protected' ? 'success' : offer.kind === 'fix' ? 'warning' : undefined} dimColor={offer.kind === 'unknown'}>{offer.label}</Text>
+      }
+      const verb = offer.verb
+
+      return (
+        <Box gap="sm" alignItems="center">
+          {offer.kind === 'on' && <Text color="success" weight="bold">On</Text>}
+          <Button
+            key={`store-act-${name}`}
+            label={offer.label}
+            {...(offer.kind === 'get' ? { variant: 'primary' as const } : {})}
+            onPress={() => fillPrompt($, applyText(verb, name), `${offer.label} ${name} (press Enter, then type /mmdo confirm)`)}
+          />
+        </Box>
+      )
+    }
+
+    const top = (
+      <Box flexDirection="column" gap="sm">
+        {notice !== '' && <Text color="warning">{notice}</Text>}
+        {installed !== null && installed.error !== '' && <Text dimColor>{`What is installed could not be read: ${installed.error}.`}</Text>}
+      </Box>
+    )
+
+    if (state.open.startsWith('bundle:')) {
+      const name = state.open.slice(7)
+      const members = bundleMembers(name, await read($, bundlesA), CATALOG) ?? []
+
+      return (
+        <Box flexDirection="column" padding="sm" gap="sm">
+          <Button key="store-back" label="Back to the store" onPress={() => setStore($, { open: '' })} />
+          <Text size="title" weight="bold">{FEATURED.find(f => f.bundle === name)?.title ?? name}</Text>
+          {top}
+          {members.map(member => (
+            <Box gap="md" alignItems="center">
+              {Cover(member, findMod(CATALOG, member)?.category ?? 'manager', 130)}
+              {Act(member)}
+            </Box>
+          ))}
+          <Button key="store-apply-bundle" label="Put the whole bundle in the message box" variant="primary" onPress={() => fillPrompt($, `/mmbundle apply ${name}`, `Bundle ${name} (press Enter, then type /mmdo confirm)`)} />
+        </Box>
+      )
+    }
+    const opened = state.open === '' ? undefined : findMod(CATALOG, state.open)
+
+    if (opened !== undefined) {
+      return (
+        <Box flexDirection="column" padding="sm" gap="sm">
+          <Button key="store-back" label="Back to the store" onPress={() => setStore($, { open: '' })} />
+          {Cover(opened.name, opened.category, px)}
+          {top}
+          {Act(opened.name)}
+          <Text>{opened.description}</Text>
+          {opened.deps.length > 0 && <Text dimColor>{`Needs ${opened.deps.join(', ')}`}</Text>}
+          {opened.cmds.slice(0, 8).map(c => (
+            <Text dimColor>{`/${c.name}  ${clip(c.desc, Math.max(20, cols - c.name.length - 8))}`}</Text>
+          ))}
+        </Box>
+      )
+    }
+    const mods = state.query === '' ? shelf(CATALOG, state.group, status) : searchCatalog(CATALOG, state.query, 40)
+    const pages = Math.max(1, Math.ceil(mods.length / PER_PAGE))
+    const page = Math.min(state.page, pages - 1)
+    const seen = mods.slice(page * PER_PAGE, (page + 1) * PER_PAGE)
+    const rows = Array.from({ length: Math.ceil(seen.length / perRow) }, (_, i) => seen.slice(i * perRow, (i + 1) * perRow))
+    const feature = FEATURED[state.featured % FEATURED.length]!
+    const banner = storeBannerSvg(CATALOG.length, list === null ? null : CATALOG.filter(m => status(m.name) === 'enabled').length, px, state.isMoving)
+    const find = (value: string) => setStore($, { query: value, page: 0 })
+
+    return (
+      <Box flexDirection="column" padding="sm" gap="sm">
+        {Svg !== undefined ? <Svg source={banner.source} alt={`Mod store, ${CATALOG.length} mods`} width={banner.width} height={banner.height} /> : <Text size="title" weight="bold">Mod store</Text>}
+        <Input key="store-find" placeholder="What do you want to do?" value={state.query} onInput={find} onSubmit={find} />
+        <Box gap="xs" flexWrap="wrap">
+          {GROUPS.map(g => (
+            <Button key={`store-group-${g.id}`} label={g.label} {...(g.id === state.group ? { variant: 'primary' as const } : {})} onPress={() => setStore($, { group: g.id, page: 0, query: '' })} />
+          ))}
+        </Box>
+        {top}
+        {state.query === '' && state.group === 'all' && page === 0 && (
+          <Box key="store-featured" flexDirection="column" borderStyle="round" borderColor="claude" hover={{ borderColor: 'success' }} paddingX="md" paddingY="xs">
+            <Text dimColor>Featured bundle</Text>
+            <Text size="title" weight="bold">{feature.title}</Text>
+            <Box gap="sm" alignItems="center">
+              <Button key="store-bundle" label="See bundle" variant="primary" onPress={() => setStore($, { open: `bundle:${feature.bundle}` })} />
+              <Button key="store-next" label="Next bundle" onPress={() => setStore($, { featured: state.featured + 1 })} />
+              <Text dimColor>{`${(bundleMembers(feature.bundle, {}, CATALOG) ?? []).length} mods`}</Text>
+            </Box>
+          </Box>
+        )}
+        {mods.length === 0 && <Text dimColor>No mod matches that.</Text>}
+        {rows.map(row => (
+          <Box gap="sm">
+            {row.map(m => (
+              <Box key={`card-${m.name}`} flexDirection="column" width={cardCells} borderStyle="round" borderColor="subtle" hover={{ borderColor: 'claude' }} paddingX="xs" gap="xs">
+                {Cover(m.name, m.category, cardPx)}
+                <Text dimColor>{clip(m.description, cardCells * 2 - 4)}</Text>
+                {Act(m.name)}
+                <Button key={`store-open-${m.name}`} label="Details" plain onPress={() => setStore($, { open: m.name })} />
+              </Box>
+            ))}
+          </Box>
+        ))}
+        <Box gap="sm" alignItems="center">
+          <Button key="store-prev" label="Previous" onPress={() => setStore($, { page: Math.max(0, page - 1) })} />
+          <Text dimColor>{`page ${page + 1} of ${pages}`}</Text>
+          <Button key="store-more" label="More mods" onPress={() => setStore($, { page: Math.min(pages - 1, page + 1) })} />
+        </Box>
+        <Button key="store-motion" plain label={state.isMoving ? 'Movement on (press to stop)' : 'Movement off (press to start)'} onPress={() => flipStoreMotion($)} />
       </Box>
     )
   })

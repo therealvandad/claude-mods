@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { cardSvg, clockOf, guessLeft, IDLE, kindOf, started, viewOf, withAction, withPlan } from './progress'
+import { barSvgOf, cardSvg, clockOf, guessLeft, IDLE, kindOf, ringSvg, started, viewOf, withAction, withPlan } from './progress'
 
 const START = { cwd: '/work/demo', surface: 'desktop', isInteractive: true } as const
 const BAND = { plugin: 'studio', component: 'AbovePrompt', surface: 'desktop', props: { hasSurvey: false, isWorking: true, maxRows: 40, bodyColumns: 80 } } as any
@@ -132,4 +132,15 @@ test('the strip can be switched off', async ($, on) => {
   const ui = await $.ui.mount(BAND)
   expect(await ui.find({ key: 'progress' })).toBeUndefined()
   await ui.unmount()
+})
+
+test('movement carries on across redraws, and can be left out', async () => {
+  const view = viewOf({ ...started(0), isPlanned: true, now: 7500, stepAt: 7500 }, [{ label: 'a', status: 'completed' }, { label: 'b', status: 'in_progress' }])
+  const moving = cardSvg(view, 520, { seconds: 7.5, fromShare: 0 }).source
+
+  expect(moving).toContain('begin="-1.50s"')
+  expect(moving).toContain('attributeName="stroke-dasharray"')
+  expect(cardSvg(view, 520).source).not.toContain('<animate')
+  expect(ringSvg(0.5).source).not.toContain('<animate')
+  expect(barSvgOf([{ kind: 'read', n: 1 }], 300, { seconds: 3 }).source).toContain('begin="-1.00s"')
 })

@@ -14,6 +14,7 @@ const entry = (group: string, label: string, command: string, words: string, arg
 
 export const ENTRIES: readonly Entry[] = [
   entry('Settings and look', 'All settings', 'mmsettings', 'options switches mod manager preferences'),
+  entry('Settings and look', 'Mod store', 'mmstore', 'install turn on plugins browse bundles'),
   entry('Settings and look', 'Home panel', 'cockpit', 'context cost overview'),
   entry('Settings and look', 'Choose your creature', 'creature', 'pet mascot cat fox dragon robot axolotl'),
   entry('Settings and look', 'Aurora Glass', 'bar', 'theme look color', 'colors aurora'),

@@ -1,7 +1,7 @@
 // What studio decides without the engine: task steps, edit comparisons, what a command touched,
 // the whiteboard drawing and the creature.
 
-import { partsOf } from './creatures'
+import { around, motionCss, partsOf } from './creatures'
 import type { Creature } from './creatures'
 
 export type Feature = { id: string; label: string }
@@ -20,7 +20,7 @@ export const FEATURES: readonly Feature[] = [
   { id: 'todos', label: 'A to-do list Claude can read' },
   { id: 'breaks', label: 'Reminder to stretch every 45 minutes' },
   { id: 'garden', label: 'Task garden' },
-  { id: 'banners', label: 'Moving panel banners' },
+  { id: 'banners', label: 'Animations: banners, cards and creature' },
   { id: 'progress', label: 'Progress strip above the message box (hover for the card)' },
   { id: 'fireworks', label: 'Fireworks on the finish card of big tasks' },
 ]
@@ -299,14 +299,11 @@ export const petSvg = (mood: Mood, isMoving: boolean, kind: Creature = 'pip'): s
       ? '<path d="M17 25q4 3 8 0M33 25q4 3 8 0" stroke="#1a1a2e" stroke-width="2.4" fill="none" stroke-linecap="round"/>'
       : mood === 'happy'
         ? '<path d="M17 26q4-6 8 0M33 26q4-6 8 0" stroke="#1a1a2e" stroke-width="2.6" fill="none" stroke-linecap="round"/>'
-        : '<g class="eyes"><circle cx="21" cy="24" r="3.4" fill="#1a1a2e"/><circle cx="37" cy="24" r="3.4" fill="#1a1a2e"/></g>'
+        : '<g class="eyes"><g class="blink"><circle cx="21" cy="24" r="3.4" fill="#1a1a2e"/><circle cx="37" cy="24" r="3.4" fill="#1a1a2e"/></g></g>'
   const mouth = mood === 'happy' ? 'M23 33q6 7 12 0' : mood === 'sad' ? 'M23 37q6-6 12 0' : mood === 'watching' ? 'M26 35h6' : 'M26 34q3 3 6 0'
-  const extra = mood === 'asleep' ? '<text class="z" x="48" y="16" font-size="11" fill="#9aa4c8">z z</text>' : ''
-  const motion = isMoving
-    ? `<style>.b{animation:b ${mood === 'watching' ? 1.6 : mood === 'happy' ? 0.9 : 3.6}s ease-in-out infinite}@keyframes b{50%{transform:translateY(${mood === 'happy' ? -6 : -2.5}px)}}.eyes{animation:look 4s ease-in-out infinite}@keyframes look{40%{transform:translateX(2.5px)}70%{transform:translateX(-2.5px)}}.z{animation:z 3s ease-in-out infinite}@keyframes z{50%{opacity:0.2}}@media (prefers-reduced-motion:reduce){.b,.eyes,.z{animation:none}}</style>`
-    : ''
+  const motion = isMoving ? motionCss(mood) : ''
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 66 52" width="66" height="52">${motion}<g class="b">${look.behind}${look.body}${look.over}${eyes}<path d="${mouth}" stroke="#1a1a2e" stroke-width="2.4" fill="none" stroke-linecap="round"/></g>${extra}</svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 66 52" width="66" height="52">${motion}<g transform="translate(29 50) scale(.88) translate(-29 -50)"><g class="b">${look.behind}${look.body}${look.over}${eyes}<path d="${mouth}" stroke="#1a1a2e" stroke-width="2.4" fill="none" stroke-linecap="round"/></g></g>${around(mood, isMoving)}</svg>`
 }
 
 export const isTestCommand = (command: string): boolean =>
