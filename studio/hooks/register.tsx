@@ -32,6 +32,7 @@ import {
   petSvg,
   safeAsk,
   SAYS,
+  saysOf,
   tailOf,
   touchedBy,
   trailLine,
@@ -47,6 +48,8 @@ import { barSvgOf, cardSvg, finishSvg, IDLE, isBig, isPlanTool, kindOf, LINGER_M
 import type { Progress, Tests } from './progress'
 import { CREATURES, creatureOf } from './creatures'
 import type { Creature } from './creatures'
+import { DEFAULT_NAME, HATS, hatOf, isUnlocked, justUnlocked, nameOf, walkSvg } from './hats'
+import type { Hat } from './hats'
 import type { Building, Card, Chart, Compared, Drawing, Mood, Todo, Touched } from './pure'
 
 type Dollar = Parameters<Hook<'session.start'>>[0]
@@ -106,6 +109,7 @@ const news = atom({ plugin: 'studio', key: 'news' } as const, NO_NEWS as News, {
 const projects = atom({ plugin: 'studio', key: 'projects' } as const, [] as string[], { shape: 'projects-1' })
 const progress = atom({ plugin: 'studio', key: 'progress' } as const, IDLE as Progress, { shape: 'progress-2' })
 const creature = atom({ plugin: 'studio', key: 'creature' } as const, 'pip' as Creature)
+const friend = atom({ plugin: 'studio', key: 'friend' } as const, { name: DEFAULT_NAME, hat: 'none' as Hat, tasks: 0, isPetted: false }, { shape: 'friend-1' })
 const pinned = atom({ plugin: 'studio', key: 'pinned' } as const, false)
 const under = atom({ plugin: 'studio', key: 'under' } as const, [] as { tail: string; short: string; trail: string }[], { shape: 'under-1' })
 
@@ -120,6 +124,7 @@ let focusTimer: { cancel: () => unknown } | undefined
 let breakTimer: { cancel: () => unknown } | undefined
 let tickTimer: { cancel: () => unknown } | undefined
 let lingerTimer: { cancel: () => unknown } | undefined
+let petTimer: { cancel: () => unknown } | undefined
 
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
 const isOn = async (d: Dollar, id: string) => !(await read(d, off)).includes(id)
@@ -200,6 +205,53 @@ const noteAction = async (d: Dollar, tool: string, command: string) => {
 const pickCreature = async (d: Dollar, id: Creature) => {
   await update(d, creature, () => id)
   await d.store.set('creature', id)
+}
+
+const renameCreature = async (d: Dollar, wanted: string) => {
+  const name = nameOf(wanted)
+  await update(d, friend, f => ({ ...f, name }))
+  await d.store.set('creatureName', name)
+
+  return name
+}
+
+const wear = async (d: Dollar, hat: Hat) => {
+  const now = await read(d, friend)
+
+  if (!isUnlocked(hat, now.tasks)) {
+    d.ui.toast(`That hat unlocks at ${HATS.find(h => h.id === hat)?.at} finished tasks.`)
+
+    return
+  }
+  await update(d, friend, f => ({ ...f, hat }))
+  await d.store.set('creatureHat', hat)
+}
+
+/** Hearts for a few seconds. */
+const petCreature = async (d: Dollar) => {
+  petTimer?.cancel()
+  await update(d, friend, f => ({ ...f, isPetted: true }))
+  petTimer = d.clock.after(4000, () => void update(d, friend, f => ({ ...f, isPetted: false })).catch(() => undefined))
+}
+
+/** One more finished task counts toward the hats, in every project. */
+const countTask = async (d: Dollar) => {
+  const saved = await d.store.get('creatureTasks')
+  const tasks = (typeof saved === 'number' ? saved : 0) + 1
+  await d.store.set('creatureTasks', tasks)
+  await update(d, friend, f => ({ ...f, tasks }))
+  const gift = justUnlocked(tasks)
+
+  if (gift !== undefined && (await isOn(d, 'pet'))) {
+    d.ui.toast(`New hat for ${(await read(d, friend)).name}: ${gift.name}. Type /creature to wear it.`)
+  }
+}
+
+const loadFriend = async (d: Dollar) => {
+  const tasks = await d.store.get('creatureTasks')
+  const name = nameOf(await d.store.get('creatureName'))
+  const hat = hatOf(await d.store.get('creatureHat'))
+  await update(d, friend, () => ({ name, hat, tasks: typeof tasks === 'number' ? tasks : 0, isPetted: false }))
 }
 
 const saveTodos = async (d: Dollar, list: Todo[]) => {
@@ -312,7 +364,7 @@ const registerTodos = async (d: Dollar) => {
 
 const applyPreset = async (d: Dollar, name: string) => {
   const next =
-    name === 'calm' ? [...new Set([...(await read(d, off)), 'pet', 'trail', 'briefing', 'summary', 'city', 'breaks', 'garden', 'banners', 'progress'])] : name === 'careful' || name === 'everything' ? [...DEFAULT_OFF] : null
+    name === 'calm' ? [...new Set([...(await read(d, off)), 'pet', 'trail', 'briefing', 'summary', 'city', 'breaks', 'garden', 'banners', 'progress', 'walk'])] : name === 'careful' || name === 'everything' ? [...DEFAULT_OFF] : null
 
   if (next !== null) {
     await update(d, off, () => next)
@@ -477,7 +529,7 @@ export const register: Register = on => {
       ['breaks', 'Switch the stretch reminder on or off'],
       ['go', 'Launcher: every tool in one searchable panel'],
       ['whatsnew', "What's new, from your commits: /whatsnew [folder] [7d | 30]"],
-      ['creature', 'Choose your creature: /creature [cat | fox | axolotl | robot | dragon | pip]'],
+      ['creature', 'Your creature: /creature [cat | fox | axolotl | robot | dragon | pip | pet | name <new name>]'],
     ] as const) {
       await $.command.register({ name, description }).catch(() => undefined)
     }
@@ -504,6 +556,8 @@ export const register: Register = on => {
     await update($, progress, () => IDLE)
     const kept = await $.store.get('creature').catch(() => undefined)
     await update($, creature, () => creatureOf(kept))
+    petTimer?.cancel()
+    await loadFriend($).catch(() => undefined)
     const built = (await $.store.get(`city:${project}`).catch(() => undefined)) as Building[] | undefined
     await update($, city, () => (Array.isArray(built) ? built.slice(-24) : []))
     focusTimer?.cancel()
@@ -682,6 +736,7 @@ export const register: Register = on => {
     const count = (await read($, flowers)) + 1
     await update($, flowers, () => count)
     await $.store.set(`flowers:${project}`, count)
+    await countTask($).catch(() => undefined)
     const tail = tailOf(e.answer)
     const trail = (await isOn($, 'trail')) ? trailLine(turnTouched) : ''
     const short = e.answer.length >= LONG_REPLY && (await isOn($, 'summary')) ? await summarize($, e.answer).catch(() => '') : ''
@@ -741,7 +796,10 @@ export const register: Register = on => {
       return next(e)
     }
     const { Box, Text, Svg, Button } = $.ui.resolve(e)
-    const now = await read($, mood)
+    const feeling = await read($, mood)
+    const pal = await read($, friend)
+    // petting cheers it up for a moment, whatever else is going on
+    const now: Mood = pal.isPetted ? 'happy' : feeling
     const clockText = timer.phase === 'off' ? '' : `${timer.phase === 'work' ? 'Focus' : 'Break'}: ${timer.left} min left`
 
     // about eight pixels to a cell; the card never gets too narrow to read or wider than it needs
@@ -759,6 +817,12 @@ export const register: Register = on => {
     const ring = ringSvg(view.share, motion)
     const strip = barSvgOf(view.parts, width, motion)
     const said = `${line.main}, ${line.side}`
+
+    const isAnimated = await isOn($, 'banners')
+    const words = pal.isPetted ? `${pal.name} loves that` : saysOf(pal.name, now)
+    const drawn = petSvg(now, isAnimated, kind, pal.hat, pal.isPetted)
+    // it takes a walk while Claude works, unless it was just petted or walking is off
+    const stroll = hasPet && isAnimated && now === 'watching' && (await isOn($, 'walk')) ? walkSvg(drawn, width) : null
 
     return (
       <Box flexDirection="column">
@@ -779,9 +843,11 @@ export const register: Register = on => {
             <Svg source={strip.source} alt="Timeline of this task" width={strip.width} height={strip.height} />
           </Box>
         )}
+        {stroll !== null && <Svg source={stroll.source} alt={words} width={stroll.width} height={stroll.height} isInteractive />}
         <Box gap="sm" alignItems="center">
-          {hasPet && <Svg source={petSvg(now, await isOn($, 'banners'), kind)} alt={SAYS[now]} width={66} height={52} isInteractive />}
-          {hasPet && <Text dimColor>{SAYS[now]}</Text>}
+          {hasPet && stroll === null && <Svg source={drawn} alt={words} width={66} height={52} isInteractive />}
+          {hasPet && <Text dimColor>{words}</Text>}
+          {hasPet && <Button key="band-pet" label={`Pet ${pal.name}`} onPress={() => petCreature($)} />}
           {clockText !== '' && <Text weight="semibold">{clockText}</Text>}
           <Button key="band-go" label="All tools" onPress={() => openGo($)} />
         </Box>
@@ -790,7 +856,20 @@ export const register: Register = on => {
   })
 
   on('command.run', { command: 'creature' }, async ($, e) => {
-    const wanted = e.args.trim().toLowerCase()
+    const typed = e.args.trim()
+    const wanted = typed.toLowerCase()
+
+    if (wanted === 'pet') {
+      await petCreature($)
+
+      return { text: `${(await read($, friend)).name} loves that.` }
+    }
+
+    if (wanted === 'name' || wanted.startsWith('name ')) {
+      const given = typed.slice(4).trim()
+
+      return { text: given === '' ? 'Type the new name after it: /creature name Biscuit' : `Hello, ${await renameCreature($, given)}.` }
+    }
 
     if (wanted === '') {
       await $.ui.open({ id: CREATURE_PANE, title: 'Creature' })
@@ -809,19 +888,39 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'Pane', requestId: CREATURE_PANE }, async ($, e) => {
     const ui = $.ui.resolve(e)
-    const { Box, Text, Button } = ui
+    const { Box, Text, Button, Input } = ui
     const Svg = e.surface === 'desktop' ? (ui as ElementTable<'desktop'>).Svg : undefined
     const chosen = await read($, creature)
+    const pal = await read($, friend)
 
     return (
       <Box flexDirection="column" padding="sm" gap="sm">
+        <Text size="title" weight="bold">{pal.name}</Text>
+        {Svg !== undefined && <Svg source={petSvg('happy', true, chosen, pal.hat, pal.isPetted)} alt={`${pal.name} the creature`} width={198} height={156} isInteractive />}
+        <Box gap="sm" alignItems="center">
+          <Button key="creature-pet" label={`Pet ${pal.name}`} variant="primary" onPress={() => petCreature($)} />
+          <Text dimColor>{`${pal.tasks} finished ${pal.tasks === 1 ? 'task' : 'tasks'}`}</Text>
+        </Box>
+        <Input key="creature-name" label="Name" placeholder="New name, then Enter" value="" onSubmit={(v: string) => (v.trim() === '' ? undefined : renameCreature($, v))} />
+        <Text weight="bold">Hats</Text>
+        <Box gap="xs" flexWrap="wrap">
+          {HATS.map(item => (
+            <Button
+              key={`hat-${item.id}`}
+              label={isUnlocked(item.id, pal.tasks) ? item.name : `${item.name} (at ${item.at})`}
+              {...(item.id === pal.hat ? { variant: 'primary' as const } : {})}
+              onPress={() => wear($, item.id)}
+            />
+          ))}
+        </Box>
+        <Text weight="bold">Creatures</Text>
         {CREATURES.map(c => (
           <Box gap="md" alignItems="center">
             {Svg !== undefined && <Svg source={petSvg('happy', true, c.id)} alt={c.name} width={99} height={78} isInteractive />}
             <Button key={`creature-${c.id}`} label={c.id === chosen ? `${c.name} (yours)` : c.name} {...(c.id === chosen ? { variant: 'primary' as const } : {})} onPress={() => pickCreature($, c.id)} />
           </Box>
         ))}
-        <Text dimColor>The one you pick sits above the message box.</Text>
+        <Text dimColor>The one you pick sits above the message box, and walks while Claude works.</Text>
       </Box>
     )
   })

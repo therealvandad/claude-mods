@@ -2,6 +2,8 @@
 // the whiteboard drawing and the creature.
 
 import { around, motionCss, partsOf } from './creatures'
+import { HEART_CSS, hatArt, hearts } from './hats'
+import type { Hat } from './hats'
 import type { Creature } from './creatures'
 
 export type Feature = { id: string; label: string }
@@ -21,6 +23,7 @@ export const FEATURES: readonly Feature[] = [
   { id: 'breaks', label: 'Reminder to stretch every 45 minutes' },
   { id: 'garden', label: 'Task garden' },
   { id: 'banners', label: 'Animations: banners, cards and creature' },
+  { id: 'walk', label: 'Creature walks while Claude works' },
   { id: 'progress', label: 'Progress strip above the message box (hover for the card)' },
   { id: 'fireworks', label: 'Fireworks on the finish card of big tasks' },
 ]
@@ -285,6 +288,9 @@ export const drawingSvg = (d: Drawing): { source: string; width: number; height:
 
 export type Mood = 'asleep' | 'watching' | 'happy' | 'sad'
 
+/** What the row says, with the creature's own name. */
+export const saysOf = (name: string, mood: Mood): string => SAYS[mood].replace('Pip', () => name)
+
 export const SAYS: Record<Mood, string> = {
   asleep: 'Pip is napping',
   watching: 'Pip is watching Claude work',
@@ -292,7 +298,7 @@ export const SAYS: Record<Mood, string> = {
   sad: 'Pip saw something fail',
 }
 
-export const petSvg = (mood: Mood, isMoving: boolean, kind: Creature = 'pip'): string => {
+export const petSvg = (mood: Mood, isMoving: boolean, kind: Creature = 'pip', hat: Hat = 'none', isPetted = false): string => {
   const look = partsOf(kind, mood)
   const eyes =
     mood === 'asleep'
@@ -301,9 +307,11 @@ export const petSvg = (mood: Mood, isMoving: boolean, kind: Creature = 'pip'): s
         ? '<path d="M17 26q4-6 8 0M33 26q4-6 8 0" stroke="#1a1a2e" stroke-width="2.6" fill="none" stroke-linecap="round"/>'
         : '<g class="eyes"><g class="blink"><circle cx="21" cy="24" r="3.4" fill="#1a1a2e"/><circle cx="37" cy="24" r="3.4" fill="#1a1a2e"/></g></g>'
   const mouth = mood === 'happy' ? 'M23 33q6 7 12 0' : mood === 'sad' ? 'M23 37q6-6 12 0' : mood === 'watching' ? 'M26 35h6' : 'M26 34q3 3 6 0'
-  const motion = isMoving ? motionCss(mood) : ''
+  const motion = (isMoving ? motionCss(mood) : '') + (isMoving && isPetted ? HEART_CSS : '')
+  // a hat needs headroom, so a creature wearing one stands a little smaller
+  const size = hat === 'none' ? 0.88 : 0.76
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 66 52" width="66" height="52">${motion}<g transform="translate(29 50) scale(.88) translate(-29 -50)"><g class="b">${look.behind}${look.body}${look.over}${eyes}<path d="${mouth}" stroke="#1a1a2e" stroke-width="2.4" fill="none" stroke-linecap="round"/></g></g>${around(mood, isMoving)}</svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 66 52" width="66" height="52">${motion}<g transform="translate(29 50) scale(${size}) translate(-29 -50)"><g class="b">${look.behind}${look.body}${look.over}${eyes}<path d="${mouth}" stroke="#1a1a2e" stroke-width="2.4" fill="none" stroke-linecap="round"/>${hatArt(hat)}</g></g>${around(mood, isMoving)}${isPetted ? hearts(isMoving) : ''}</svg>`
 }
 
 export const isTestCommand = (command: string): boolean =>
