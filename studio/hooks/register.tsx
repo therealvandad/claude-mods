@@ -38,6 +38,8 @@ import {
   warningsIn,
   WHITEBOARD_SCHEMA,
 } from './pure'
+import { available, groupsOf, matching, mostUsed, usesOf } from './launch'
+import type { Entry } from './launch'
 import type { Building, Card, Chart, Compared, Drawing, Mood, Todo, Touched } from './pure'
 
 type Dollar = Parameters<Hook<'session.start'>>[0]
@@ -50,6 +52,7 @@ const TOOL = 'mcp__studio__whiteboard'
 const CHART_TOOL = 'mcp__studio__chart'
 const TODO_TOOL = 'mcp__studio__todos'
 const CHART_PANE = 'studio-chart'
+const GO_PANE = 'studio-go'
 const BREAK_MINUTES = 5
 const NO_CHART: Chart = { title: '', kind: 'bar', labels: [], values: [] }
 const EDITS = new Set(['Edit', 'Write', 'NotebookEdit'])
@@ -87,6 +90,9 @@ const links = atom({ plugin: 'studio', key: 'links' } as const, [] as string[], 
 const runs = atom({ plugin: 'studio', key: 'runs' } as const, [] as string[], { shape: 'runs-1' })
 const todos = atom({ plugin: 'studio', key: 'todos' } as const, [] as Todo[], { shape: 'todos-1' })
 const flowers = atom({ plugin: 'studio', key: 'flowers' } as const, 0)
+const goQuery = atom({ plugin: 'studio', key: 'goQuery' } as const, '')
+const goUses = atom({ plugin: 'studio', key: 'goUses' } as const, {} as Record<string, number>, { shape: 'uses-1' })
+const goNames = atom({ plugin: 'studio', key: 'goNames' } as const, [] as string[], { shape: 'names-1' })
 const under = atom({ plugin: 'studio', key: 'under' } as const, [] as { tail: string; short: string; trail: string }[], { shape: 'under-1' })
 
 // This turn only; nothing redraws when these change.
@@ -131,6 +137,33 @@ const toggle = async (d: Dollar, id: string) => {
 const saveTodos = async (d: Dollar, list: Todo[]) => {
   await update(d, todos, () => list)
   await d.store.set(`todos:${project}`, list)
+}
+
+const openGo = async (d: Dollar) => {
+  const names = (await d.command.list().catch(() => [])).map(c => c.name)
+  const uses = usesOf(await d.store.get('uses').catch(() => undefined))
+  await update(d, goNames, () => names)
+  await update(d, goUses, () => uses)
+  await update(d, goQuery, () => '')
+  await d.ui.open({ id: GO_PANE, title: 'Go' })
+
+  return available(names).length
+}
+
+/** Runs an entry's command and remembers it was used. A command that cannot be run is put in the box. */
+const launch = async (d: Dollar, entry: Entry) => {
+  const uses = { ...(await read(d, goUses)), [entry.id]: ((await read(d, goUses))[entry.id] ?? 0) + 1 }
+  await update(d, goUses, () => uses)
+  await d.store.set('uses', uses)
+
+  // the app runs it once Claude is idle, so say so instead of seeming to do nothing
+  if ((await read(d, mood)) === 'watching') {
+    d.ui.toast(`${entry.label} opens when Claude finishes.`)
+  }
+  // not waited for: the call settles only when the session is idle
+  void d.command
+    .run({ command: entry.command, args: entry.args })
+    .catch(() => d.prompt.fill({ text: `/${entry.command} ${entry.args}`.trim(), mode: 'replace' }))
 }
 
 const registerTodos = async (d: Dollar) => {
@@ -306,6 +339,7 @@ export const register: Register = on => {
       ['ran', 'Commands that worked in this chat'],
       ['garden', 'Your task garden'],
       ['breaks', 'Switch the stretch reminder on or off'],
+      ['go', 'Launcher: every tool in one searchable panel'],
     ] as const) {
       await $.command.register({ name, description }).catch(() => undefined)
     }
@@ -542,7 +576,7 @@ export const register: Register = on => {
     if (!hasPet && timer.phase === 'off') {
       return next(e)
     }
-    const { Box, Text, Svg } = $.ui.resolve(e)
+    const { Box, Text, Svg, Button } = $.ui.resolve(e)
     const now = await read($, mood)
     const clockText = timer.phase === 'off' ? '' : `${timer.phase === 'work' ? 'Focus' : 'Break'}: ${timer.left} min left`
 
@@ -553,6 +587,7 @@ export const register: Register = on => {
           {hasPet && <Svg source={petSvg(now, true)} alt={SAYS[now]} width={66} height={52} isInteractive />}
           {hasPet && <Text dimColor>{SAYS[now]}</Text>}
           {clockText !== '' && <Text weight="semibold">{clockText}</Text>}
+          <Button key="band-go" label="All tools" onPress={() => openGo($)} />
         </Box>
       </Box>
     )
@@ -908,6 +943,60 @@ export const register: Register = on => {
     await toggle($, 'breaks')
 
     return { text: (await isOn($, 'breaks')) ? 'A stretch reminder every 45 minutes, while this chat is open.' : 'Stretch reminder off.' }
+  })
+
+  on('command.run', { command: 'go' }, async $ => {
+    const count = await openGo($)
+
+    return { text: `Launcher opened with ${count} tool${count === 1 ? '' : 's'}.` }
+  })
+
+  on('ui.render', { component: 'Pane', requestId: GO_PANE }, async ($, e) => {
+    const { Box, Text, Button, Input } = $.ui.resolve(e) as ElementTable<'desktop'>
+    const query = await read($, goQuery)
+    const here = available(await read($, goNames))
+    const found = matching(here, query)
+    const top = query === '' ? mostUsed(here, await read($, goUses)) : []
+    const row = (x: Entry, prefix: string, hotkey?: string) => (
+      <Button key={`${prefix}-${x.id}`} label={x.label} {...(hotkey === undefined ? {} : { hotkey })} onPress={() => launch($, x)} />
+    )
+
+    return (
+      <Box flexDirection="column" padding="sm" gap="sm">
+        <Input
+          key="go-search"
+          placeholder="What do you want to do?"
+          value={query}
+          autoFocus
+          onInput={(v: string) => update($, goQuery, () => v)}
+          onSubmit={async (v: string) => {
+            // Enter runs the first match
+            const first = matching(available(await read($, goNames)), v)[0]
+
+            if (first !== undefined && v.trim() !== '') {
+              await launch($, first)
+            }
+          }}
+        />
+        {top.length > 0 && (
+          <Box flexDirection="column" gap="sm">
+            <Text weight="bold">Most used</Text>
+            <Box gap="sm" flexWrap="wrap">
+              {top.map((x, i) => row(x, 'top', String(i + 1)))}
+            </Box>
+          </Box>
+        )}
+        {found.length === 0 && <Text dimColor>{here.length === 0 ? 'No tools are switched on.' : 'Nothing matches that.'}</Text>}
+        {groupsOf(found).map(([group, entries]) => (
+          <Box flexDirection="column" gap="sm">
+            <Text weight="bold">{group}</Text>
+            <Box gap="sm" flexWrap="wrap">
+              {entries.map(x => row(x, 'go'))}
+            </Box>
+          </Box>
+        ))}
+      </Box>
+    )
   })
 
   on('command.run', { command: 'whiteboard' }, async $ => {
