@@ -1,5 +1,7 @@
 // Everything helpers decides without the engine: reading commands, spotting secrets, keeping notes.
 
+import { isBuildWords } from './sounds'
+
 export type Feature = { id: string; label: string }
 
 export const FEATURES: readonly Feature[] = [
@@ -11,6 +13,8 @@ export const FEATURES: readonly Feature[] = [
   { id: 'usual', label: 'Usual time on slow commands' },
   { id: 'sound', label: 'Sound after long tasks' },
   { id: 'needs', label: 'Tone when Claude needs you' },
+  { id: 'oops', label: 'Low note when tests or a build fail' },
+  { id: 'tada', label: 'Short tune when tests pass' },
   { id: 'footer', label: 'Time and cost under replies' },
   { id: 'summary', label: 'Welcome-back summary' },
   { id: 'question', label: "Highlight Claude's questions" },
@@ -197,6 +201,8 @@ export const commitPlan = (command: string): { isCommit: boolean; isAll: boolean
 // ------------------------------------------------------------------ tests, durations
 
 const TEST = /^((npm|pnpm|yarn|bun)\s+(run\s+)?test|vitest|jest|mocha|pytest|unittest|rspec|(go|cargo|swift|deno|dotnet|mvn|gradle)\s+test|(\.\/)?gradlew\s+test|make\s+(test|check)|claude\s+plugin\s+test)(?![\w.-])/
+
+export const isBuildCommand = (command: string): boolean => segments(command).some(w => isBuildWords(w.join(' ')))
 
 export const isTestCommand = (command: string): boolean =>
   segments(command).some(w => TEST.test(w.join(' ').replace(/^((npx|bunx|poetry run|bundle exec|python3? -m|pnpm exec)\s+)+/, '')))

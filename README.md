@@ -19,7 +19,7 @@ Start with the set below. `cockpit` needs `motion` and `settings`; install those
 | Mod | What it does | Tests |
 | --- | --- | --- |
 | `cockpit` | One tabbed cockpit pane (overview, tool timeline, files, todo, history, errors, links, palette) plus a git/spend band, forecasts, shelves and pins | 105 |
-| `helpers` | Quiet helpers: plain-words approvals, delete preview, secret, commit and upload guards, changes and steps panels, time and cost under replies, welcome-back summary, right-click extras, notes and /quietmode | 21 |
+| `helpers` | Quiet helpers: plain-words approvals, delete preview, secret, commit and upload guards, changes and steps panels, time and cost under replies, welcome-back summary, right-click extras, notes and /quietmode | 25 |
 | `sidekick` | Claim checker, loose ends, standing rules, prompt queue, daily summary, project card, running servers, file rewind, sensitive-file and branch warnings, right-click teach and prove | 7 |
 | `studio` | A whiteboard Claude can draw on, a creature above the message box, a task board, before and after views, a note of installs, deletes and websites, a morning briefing and optional reply summaries | 42 |
 | `motion` | Calm motion for the interface: eased gauges, number tickers, status typing and pulse, tool-row shimmer and check pops, spring timer ring, idle breathing, test celebration, and a /motion on\|off switch | 25 |
@@ -49,7 +49,8 @@ Start with the set below. `cockpit` needs `motion` and `settings`; install those
 
 ### What `helpers` adds
 
-- A tone when Claude is waiting for you (a question, a plan, or stopped until you answer); `/helpers sounds` plays it and the done sound. Permission pop-ups make no tone
+- Sounds: done, Claude is waiting for you (a question, a plan, or stopped until you answer; permission pop-ups make none), failed tests or build, and tests passed. `/helpers sounds` plays all four
+- Volume in four steps and quiet hours (`/helpers volume low`, `/helpers quiet 22-8`)
 - A plain-words line under permission prompts, and what a delete would remove
 - Holds a prompt that looks like it contains a key, and a commit that would include `.env` or key files
 - Checks what an upload would send (`git push`, release and gist files, `curl`, `scp`, `rsync`) and holds it if it finds a key, a secret file, your home folder path or your email; `/helpers allow-upload` lets one through. It only sees commands Claude runs
@@ -137,7 +138,7 @@ These are extras. Many overlap, and installing them all at once makes the app cl
 ## Status
 
 - Built and tested on macOS with Claude Code 2.1.330. Other systems are untested.
-- 2334 automated tests across 49 mods pass; 2 mods have no tests. Tests do not paint the screen, so a passing mod can still look wrong in the app.
+- 2338 automated tests across 49 mods pass; 2 mods have no tests. Tests do not paint the screen, so a passing mod can still look wrong in the app.
 - The safety mods (`tool-guard`, `safety-pro`, `controls`, `control-kit`) and the guards in `helpers` are aids, **not a security boundary**. Do not rely on them to stop a harmful command.
 - The marketplace is named `local-mods`.
 

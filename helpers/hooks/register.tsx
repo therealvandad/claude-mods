@@ -11,6 +11,7 @@ import {
   factsLine,
   FEATURES,
   footerFor,
+  isBuildCommand,
   isTestCommand,
   keyOf,
   lineDelta,
@@ -29,6 +30,8 @@ import {
   usual,
   needsYou,
 } from './pure'
+import { DEFAULT_SOUND, gainOf, HOUR_CHOICES, hoursName, hoursOf, isQuietAt, nextOf, rangeOf, VOLUMES, volumeOf } from './sounds'
+import type { SoundSet } from './sounds'
 import type { Change, Footer, Shortcut, Step } from './pure'
 import { addedByFile, expand, joinDir, privateIn, uploadsOf } from './upload'
 import type { Mine, Upload } from './upload'
@@ -39,6 +42,7 @@ type Show = { off: string[]; quiet: boolean }
 
 const PANE = 'helpers'
 const EDITS = new Set(['Edit', 'Write', 'NotebookEdit'])
+const rung = new Set<string>()
 const STEP_TOOLS = new Set(['TodoWrite', 'mcp__ccd_turn__update_plan', 'mcp__ccd_turn__wrap_up'])
 const AWAY_MS = 3 * 3_600_000
 
@@ -46,6 +50,7 @@ const panelQuery = atom({ plugin: 'helpers', key: 'panelQuery' } as const, '')
 const show = atom({ plugin: 'helpers', key: 'show' } as const, { off: [], quiet: false } as Show, { shape: 'show-1' })
 const tab = atom({ plugin: 'helpers', key: 'tab' } as const, 'switches' as Tab)
 const changes = atom({ plugin: 'helpers', key: 'changes' } as const, [] as Change[], { shape: 'changes-1' })
+const sound = atom({ plugin: 'helpers', key: 'sound' } as const, DEFAULT_SOUND, { shape: 'sound-1' })
 const turn = atom({ plugin: 'helpers', key: 'turn' } as const, { usd: null as number | null, failed: 0, isTested: false }, { shape: 'turn-1' })
 const steps = atom({ plugin: 'helpers', key: 'steps' } as const, [] as Step[], { shape: 'steps-1' })
 const footers = atom({ plugin: 'helpers', key: 'footers' } as const, [] as Footer[], { shape: 'footers-1' })
@@ -101,6 +106,34 @@ const tellLastTime = async (d: Dollar) => {
     d.ui.toast(`Last time here: ${line}`.slice(0, 200))
   }
 }
+
+const setSound = async (d: Dollar, patch: Partial<SoundSet>) => {
+  const next = { ...(await read(d, sound)), ...patch }
+  await update(d, sound, () => next)
+  await d.store.set('soundVolume', next.volume)
+  await d.store.set('soundHours', next.hours)
+
+  return next
+}
+
+/** One sound at the chosen volume. Quiet hours hold it back, except when the person asks to hear it. */
+const ring = async (d: Dollar, file: string, isAsked = false) => {
+  const how = await read(d, sound)
+
+  if (!isAsked && isQuietAt(how.hours, new Date(await d.clock.now()).getHours())) {
+    return
+  }
+  await d.audio.play({ asset: `sounds/${file}.wav` }, { gain: gainOf(how.volume) })
+}
+
+const cycleVolume = async (d: Dollar) => {
+  const next = await setSound(d, { volume: nextOf(VOLUMES.map(v => v.id), (await read(d, sound)).volume) })
+  await ring(d, 'done', true).catch(() => undefined)
+
+  return next
+}
+
+const cycleHours = async (d: Dollar) => setSound(d, { hours: nextOf<string>(HOUR_CHOICES, (await read(d, sound)).hours) })
 
 const setShow = async (d: Dollar, patch: Partial<Show>) => {
   const next = { ...(await read(d, show)), ...patch }
@@ -362,10 +395,10 @@ const restoreDraft = (d: Dollar, text: string) => {
   })
 }
 
-/** Both sounds, one after the other, so they can be told apart and checked. */
+/** Every sound, one after the other, so they can be told apart and checked. */
 const playSounds = async (d: Dollar) => {
-  await d.audio.play({ asset: 'sounds/done.wav' }).catch(() => d.ui.toast('This app did not play the sound.'))
-  d.clock.after(1200, () => void d.audio.play({ asset: 'sounds/needs.wav' }).catch(() => undefined))
+  await ring(d, 'done', true).catch(() => d.ui.toast('This app did not play the sound.'))
+  ;['needs', 'error', 'tests'].forEach((file, i) => d.clock.after(1300 * (i + 1), () => void ring(d, file, true).catch(() => undefined)))
 }
 
 // Presets never switch a guard off: Calm only hides the extra lines and sounds.
@@ -373,7 +406,7 @@ const applyPreset = async (d: Dollar, name: string) => {
   const how = await read(d, show)
 
   if (name === 'calm') {
-    await setShow(d, { quiet: false, off: [...new Set([...how.off, 'footer', 'question', 'summary', 'sound', 'needs', 'usual', 'tomorrow'])] })
+    await setShow(d, { quiet: false, off: [...new Set([...how.off, 'footer', 'question', 'summary', 'sound', 'needs', 'oops', 'tada', 'usual', 'tomorrow'])] })
   } else if (name === 'careful' || name === 'everything') {
     await setShow(d, { quiet: false, off: [] })
   }
@@ -384,6 +417,7 @@ export const register: Register = (on, options) => {
   on('ui.render', { component: 'Pane', plugin: '*', requestId: 'mod-settings' }, async ($, e, next) => {
     const { Box, Text, Button } = $.ui.resolve(e)
     const how = await read($, show)
+    const loud = await read($, sound)
     const query = await read($, panelQuery)
     const hit = (label: string) => query === '' || label.toLowerCase().includes(query)
     const Row = (key: string, label: string, value: string, press: () => unknown) =>
@@ -396,7 +430,9 @@ export const register: Register = (on, options) => {
     const rows = [
       Row('hp-quiet', 'Quiet mode', how.quiet ? 'On' : 'Off', () => toggleQuiet($)),
       ...FEATURES.map(f => Row(`hp-${f.id}`, f.label, setOff.includes(f.id) || !isOn(how, f.id) ? 'Off' : 'On', () => toggle($, f.id))),
-      Row('hp-play', 'Hear the done and needs-you sounds', 'Play', () => playSounds($)),
+      Row('hp-volume', 'Sound volume', VOLUMES.find(v => v.id === loud.volume)!.name, () => cycleVolume($)),
+      Row('hp-hours', 'Quiet hours (no sound)', hoursName(loud.hours), () => cycleHours($)),
+      Row('hp-play', 'Hear all four sounds', 'Play', () => playSounds($)),
     ].filter(Boolean)
 
     return (
@@ -431,7 +467,7 @@ export const register: Register = (on, options) => {
 
   on('session.start', async ($, e, next) => {
     for (const [name, description] of [
-      ['helpers', 'Helpers: switches, changes, steps and notes. /helpers allow-commit or allow-upload lets one held one through. /helpers sounds plays them'],
+      ['helpers', 'Helpers: switches, changes, steps and notes. /helpers allow-commit or allow-upload lets one held one through. /helpers sounds plays them; volume low; quiet 22-8'],
       ['changes', 'Files changed in the last turn, with diffs'],
       ['steps', "Claude's task list with how long each step took"],
       ['mynotes', 'Replies you saved as notes'],
@@ -446,6 +482,10 @@ export const register: Register = (on, options) => {
     isCommitAllowed = false
     isUploadAllowed = false
     await load($).catch(() => undefined)
+    rung.clear()
+    const volume = volumeOf(await $.store.get('soundVolume').catch(() => undefined))
+    const hours = hoursOf(await $.store.get('soundHours').catch(() => undefined))
+    await update($, sound, () => ({ volume, hours }))
     await tellLastTime($).catch(() => undefined)
 
     return next(e)
@@ -541,6 +581,7 @@ export const register: Register = (on, options) => {
         .catch(() => null)
       await update($, changes, () => [])
       await update($, turn, () => ({ usd, failed: 0, isTested: false }))
+      rung.clear()
     }
 
     return next(e)
@@ -566,7 +607,7 @@ export const register: Register = (on, options) => {
 
     // not waited for, so the question is not held back while the tone plays
     if (e.agentId === undefined && needsYou(e.tool, input) && isShown(await read($, show), 'needs')) {
-      void $.audio.play({ asset: 'sounds/needs.wav' }).catch(() => undefined)
+      void ring($, 'needs').catch(() => undefined)
     }
     const ran = await next(e)
     const isFailed = ran.deny !== undefined || ran.isError === true
@@ -583,6 +624,16 @@ export const register: Register = (on, options) => {
 
     if (isShell && isFailed && ran.deny === undefined) {
       await update($, turn, t => ({ ...t, failed: t.failed + 1 }))
+    }
+
+    // once a turn each, so a long hunt for a bug does not keep sounding
+    if (isShell && ran.deny === undefined && input.agentId === undefined) {
+      const heard = isFailed ? (isTestCommand(command) || isBuildCommand(command) ? 'error' : '') : isTestCommand(command) ? 'tests' : ''
+
+      if (heard !== '' && !rung.has(heard) && isShown(await read($, show), heard === 'error' ? 'oops' : 'tada')) {
+        rung.add(heard)
+        void ring($, heard).catch(() => undefined)
+      }
     }
 
     if (isShell && ran.deny === undefined && isTestCommand(command)) {
@@ -641,7 +692,7 @@ export const register: Register = (on, options) => {
     }
 
     if (isShown(how, 'sound') && e.durationMs >= SOUND_TURN_MS) {
-      await $.audio.play({ asset: 'sounds/done.wav' }).catch(() => undefined)
+      await ring($, 'done').catch(() => undefined)
     }
 
     if (lastAsk !== '' || files.length > 0) {
@@ -879,7 +930,27 @@ export const register: Register = (on, options) => {
     if (e.args.trim() === 'sounds') {
       void playSounds($)
 
-      return { text: 'Playing the done sound, then the needs-you tone.' }
+      return { text: 'Playing: done, needs you, failed, tests passed.' }
+    }
+    const [word = '', value = ''] = e.args.trim().toLowerCase().split(/\s+/)
+
+    if (word === 'volume') {
+      if (!VOLUMES.some(v => v.id === value)) {
+        return { text: 'Type /helpers volume low, medium, normal or loud.' }
+      }
+      await setSound($, { volume: volumeOf(value) })
+      void ring($, 'done', true).catch(() => undefined)
+
+      return { text: `Volume: ${value}.` }
+    }
+
+    if (word === 'quiet') {
+      if (value !== 'off' && rangeOf(value) === null) {
+        return { text: 'Type /helpers quiet 22-8 (hours from 0 to 23), or /helpers quiet off.' }
+      }
+      const next = await setSound($, { hours: hoursOf(value) })
+
+      return { text: `Quiet hours: ${hoursName(next.hours)}.` }
     }
     await openTab($, 'switches')
 

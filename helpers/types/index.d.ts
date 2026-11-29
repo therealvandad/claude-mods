@@ -5,6 +5,7 @@ declare module 'claude-code' {
     helpers: {
       panelQuery: string
       show: Shaped<{ off: string[]; quiet: boolean }>
+      sound: Shaped<{ volume: 'low' | 'medium' | 'normal' | 'loud'; hours: string }>
       tab: 'switches' | 'changes' | 'steps' | 'notes'
       changes: Shaped<{ path: string; added: number; removed: number }[]>
       turn: Shaped<{ usd: number | null; failed: number; isTested: boolean }>
