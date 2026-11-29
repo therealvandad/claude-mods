@@ -7,6 +7,7 @@ export const FEATURES: readonly Feature[] = [
   { id: 'delpreview', label: 'Show what a delete removes' },
   { id: 'secrets', label: 'Hold prompts that contain a key' },
   { id: 'commitguard', label: 'Hold commits that include .env or keys' },
+  { id: 'uploadguard', label: 'Check uploads for private things' },
   { id: 'usual', label: 'Usual time on slow commands' },
   { id: 'sound', label: 'Sound after long tasks' },
   { id: 'footer', label: 'Time and cost under replies' },

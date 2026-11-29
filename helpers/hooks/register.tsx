@@ -29,6 +29,8 @@ import {
   usual,
 } from './pure'
 import type { Change, Footer, Shortcut, Step } from './pure'
+import { addedByFile, expand, joinDir, privateIn, uploadsOf } from './upload'
+import type { Mine, Upload } from './upload'
 
 type Dollar = Parameters<Hook<'session.start'>>[0]
 type Tab = 'switches' | 'changes' | 'steps' | 'notes'
@@ -60,6 +62,7 @@ let project = 'all'
 let lastAsk = ''
 let heldPrompt = ''
 let isCommitAllowed = false
+let isUploadAllowed = false
 
 // Switched off in the app's settings (userConfig): it stays off whatever the pane's switch says.
 let setOff: readonly string[] = []
@@ -200,6 +203,155 @@ const riskyInCommit = async (d: Dollar, command: string): Promise<string[]> => {
   return [...new Set(riskyFiles(files))]
 }
 
+type Checked = { found: string[]; said: string }
+type Look = { found: Set<string>; mine: Mine; isPartial: boolean }
+
+const MAX_READ = 1_000_000
+
+const note = (look: Look, text: string, file: string) => {
+  look.isPartial ||= text.length > MAX_READ
+
+  for (const kind of privateIn(text.slice(0, MAX_READ), look.mine)) {
+    look.found.add(`${kind} in ${baseName(file)}`)
+  }
+}
+
+/** git's output, or an error: a check that could not read must not look like a clean one. */
+const gitRead = async (d: Dollar, cwd: string, argv: readonly string[]): Promise<string> => {
+  const out = await d.process.run(['git', '--no-optional-locks', '-c', 'core.quotepath=off', ...argv], {
+    timeoutMs: 8000,
+    ...(cwd === '' ? {} : { cwd }),
+  })
+
+  if (out.exitCode !== 0) {
+    throw new Error('git could not answer')
+  }
+
+  return out.stdout
+}
+
+const listed = (out: string): string[] => out.split('\n').filter(Boolean)
+
+const lookInFile = async (d: Dollar, look: Look, cwd: string, path: string) => {
+  const full = expand(joinDir(cwd, path), look.mine.home)
+  const text = full === null ? undefined : await d.fs.read(full).catch(() => undefined)
+
+  if (riskyFiles([path]).length > 0) {
+    look.found.add(`the file ${baseName(path)}`)
+  }
+
+  if (typeof text === 'string') {
+    note(look, text, path)
+  } else {
+    look.isPartial = true
+  }
+}
+
+/** The commits a push would add to the remote, and anything the same command commits first. */
+const lookAtPush = async (d: Dollar, look: Look, cwd: string, u: Extract<Upload, { kind: 'push' }>): Promise<string> => {
+  const range = [...u.refs, '--not', u.remote === '' ? '--remotes' : `--remotes=${u.remote}`]
+  const diff = ['--no-color', '--no-ext-diff', '--no-textconv', '-U0']
+  const commits = listed(await gitRead(d, cwd, ['log', '--format=%h', ...range, '--'])).length
+  const files: string[] = []
+  const patches: string[] = []
+
+  if (commits > 0) {
+    files.push(...listed(await gitRead(d, cwd, ['log', '--name-only', '--diff-filter=d', '--format=', ...range, '--'])))
+    patches.push(await gitRead(d, cwd, ['log', '-p', ...diff, '--format=', ...range, '--']))
+    note(look, await gitRead(d, cwd, ['log', '--format=%B', ...range, '--']), 'a commit message')
+  }
+
+  if (u.commits) {
+    files.push(...listed(await gitRead(d, cwd, ['diff', '--cached', '--name-only', '--diff-filter=d'])))
+    patches.push(await gitRead(d, cwd, ['diff', '--cached', ...diff]))
+
+    if (u.isAll || u.adds !== null) {
+      const only = ['--', ...(u.isAll ? [] : (u.adds ?? []))]
+      files.push(...listed(await gitRead(d, cwd, ['diff', '--name-only', '--diff-filter=d', ...only])))
+      patches.push(await gitRead(d, cwd, ['diff', ...diff, ...only]))
+    }
+
+    if (u.adds !== null) {
+      const fresh = listed(await gitRead(d, cwd, ['ls-files', '--others', '--exclude-standard', '--', ...u.adds]))
+      look.isPartial ||= fresh.length > 20
+
+      for (const path of fresh) {
+        files.push(path)
+      }
+
+      for (const path of fresh.slice(0, 20)) {
+        await lookInFile(d, look, cwd, path)
+      }
+    }
+  }
+
+  for (const path of riskyFiles(files)) {
+    look.found.add(`the file ${baseName(path)}`)
+  }
+
+  for (const patch of patches) {
+    look.isPartial ||= patch.length > MAX_READ
+
+    for (const [file, text] of addedByFile(patch.slice(0, MAX_READ))) {
+      note(look, text, file)
+    }
+  }
+  const count = new Set(files).size
+  const many = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
+
+  return commits === 0 && count === 0 ? '' : `${commits > 0 ? `${many(commits, 'commit')}, ` : ''}${many(count, 'file')}`
+}
+
+/** What the uploads in a command would send. Null when it uploads nothing. */
+const checkUpload = async (d: Dollar, command: string): Promise<Checked | null> => {
+  const uploads = uploadsOf(command)
+
+  if (uploads.length === 0) {
+    return null
+  }
+  const home = (await d.env.get('HOME').catch(() => undefined)) ?? ''
+  const email = await gitRead(d, '', ['config', '--global', 'user.email']).catch(() => '')
+  const look: Look = { found: new Set(), mine: { home, email: email.trim() }, isPartial: false }
+  const sizes: string[] = []
+  const unread: string[] = []
+
+  for (const u of uploads) {
+    if (u.kind === 'package') {
+      unread.push(u.what)
+      continue
+    }
+    const cwd = u.dir === '' ? '' : expand(u.dir, home)
+
+    try {
+      if (cwd === null) {
+        throw new Error('folder unknown')
+      }
+
+      if (u.kind === 'push') {
+        sizes.push(await lookAtPush(d, look, cwd, u))
+      } else {
+        for (const path of u.paths.slice(0, 20)) {
+          await lookInFile(d, look, cwd, path)
+        }
+        look.isPartial ||= u.paths.length > 20
+        sizes.push(`${u.paths.length} file${u.paths.length === 1 ? '' : 's'}`)
+      }
+    } catch {
+      unread.push(u.kind === 'push' ? 'this push' : u.what)
+    }
+  }
+  const size = sizes.filter(Boolean).join(', ')
+  const said = [
+    size === '' ? '' : `Upload check: ${size}${look.found.size === 0 ? ', no keys or personal paths found' : ''}.`,
+    look.isPartial ? 'Only part of it could be read.' : '',
+    unread.length === 0 ? '' : `Upload check could not look inside ${unread.join(' or ')}.`,
+  ]
+    .filter(Boolean)
+    .join(' ')
+
+  return { found: [...look.found], said }
+}
+
 const restoreDraft = (d: Dollar, text: string) => {
   d.clock.after(150, () => {
     void d.prompt
@@ -271,7 +423,7 @@ export const register: Register = (on, options) => {
 
   on('session.start', async ($, e, next) => {
     for (const [name, description] of [
-      ['helpers', 'Helpers: switches, changes, steps and notes. /helpers allow-commit lets one held commit through'],
+      ['helpers', 'Helpers: switches, changes, steps and notes. /helpers allow-commit or allow-upload lets one held one through'],
       ['changes', 'Files changed in the last turn, with diffs'],
       ['steps', "Claude's task list with how long each step took"],
       ['mynotes', 'Replies you saved as notes'],
@@ -284,6 +436,7 @@ export const register: Register = (on, options) => {
     lastAsk = ''
     heldPrompt = ''
     isCommitAllowed = false
+    isUploadAllowed = false
     await load($).catch(() => undefined)
     await tellLastTime($).catch(() => undefined)
 
@@ -329,7 +482,24 @@ export const register: Register = (on, options) => {
       }
       isCommitAllowed = false
     }
+    const upload = isOn(how, 'uploadguard') ? await checkUpload($, command) : null
     const parts: string[] = []
+
+    if (upload !== null && upload.found.length > 0) {
+      if (!isUploadAllowed) {
+        const what = `${upload.found.slice(0, 4).join(', ')}${upload.found.length > 4 ? ` and ${upload.found.length - 4} more` : ''}`
+        $.ui.toast(`Upload held: it would send ${what}.`.slice(0, 200))
+
+        return {
+          deny: `helpers held this upload: it would send ${what}. Nothing was sent. Take it out of what is uploaded, or ask the person to type /helpers allow-upload if it is meant.`,
+        }
+      }
+      isUploadAllowed = false
+      $.ui.toast('Upload let through once.')
+    } else if (upload !== null && upload.said !== '') {
+      $.ui.toast(upload.said.slice(0, 200))
+      parts.push(upload.said)
+    }
     const plain = isOn(how, 'approvals') ? plainWords(command) : null
 
     if (plain !== null) {
@@ -687,6 +857,11 @@ export const register: Register = (on, options) => {
       isCommitAllowed = true
 
       return { text: 'The next commit that includes a secret-looking file will be let through, once.' }
+    }
+    if (e.args.trim() === 'allow-upload') {
+      isUploadAllowed = true
+
+      return { text: 'The next upload that holds something private will be let through, once.' }
     }
     await openTab($, 'switches')
 
