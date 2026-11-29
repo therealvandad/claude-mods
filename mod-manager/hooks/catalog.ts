@@ -1993,7 +1993,7 @@ export const CATALOG: readonly CatalogMod[] = [
   },
   {
     "name": "helpers",
-    "version": "0.7.0",
+    "version": "0.8.0",
     "description": "Quiet helpers: plain-words approvals, delete preview, secret, commit and upload guards, changes and steps panels, time and cost under replies, welcome-back summary, right-click extras, notes and /quietmode",
     "help": "helpers",
     "helpDesc": "Helpers: switches, changes, steps and notes. /helpers allow-commit lets one held commit through",
@@ -2387,7 +2387,7 @@ export const CATALOG: readonly CatalogMod[] = [
   },
   {
     "name": "mod-manager",
-    "version": "0.20.0",
+    "version": "0.21.0",
     "description": "Front door for a collection of mods and other Claude plugins: catalog, installed list, bundles, remote update check, and install/enable/disable/update/uninstall command lines you can copy or run after a two-step confirm; a Features tab turns each mod's pop-up…",
     "help": "mm",
     "helpDesc": "Mod manager: open the pane and list every command",

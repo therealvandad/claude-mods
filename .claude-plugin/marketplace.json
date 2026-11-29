@@ -212,7 +212,7 @@
       "name": "mod-manager",
       "source": "./mod-manager",
       "description": "Front door for a collection of mods and other Claude plugins: catalog, installed list, bundles, remote update check, and install/enable/disable/update/uninstall command lines you can copy or run after a two-step confirm",
-      "version": "0.20.0"
+      "version": "0.21.0"
     },
     {
       "name": "visuals",
@@ -296,7 +296,7 @@
       "name": "helpers",
       "source": "./helpers",
       "description": "Quiet helpers: plain-words approvals, delete preview, secret, commit and upload guards, changes and steps panels, time and cost under replies, welcome-back summary, right-click extras, notes and /quietmode",
-      "version": "0.7.0"
+      "version": "0.8.0"
     },
     {
       "name": "sidekick",

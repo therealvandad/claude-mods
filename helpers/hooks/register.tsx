@@ -27,6 +27,8 @@ import {
   stepsAfter,
   summaryLines,
   tailOf,
+  askFor,
+  languageOf,
   usual,
   needsYou,
 } from './pure'
@@ -51,6 +53,7 @@ const show = atom({ plugin: 'helpers', key: 'show' } as const, { off: [], quiet:
 const tab = atom({ plugin: 'helpers', key: 'tab' } as const, 'switches' as Tab)
 const changes = atom({ plugin: 'helpers', key: 'changes' } as const, [] as Change[], { shape: 'changes-1' })
 const sound = atom({ plugin: 'helpers', key: 'sound' } as const, DEFAULT_SOUND, { shape: 'sound-1' })
+const latest = atom({ plugin: 'helpers', key: 'latest' } as const, { tail: '', rated: '' as '' | 'good' | 'bad', language: '' }, { shape: 'latest-1' })
 const turn = atom({ plugin: 'helpers', key: 'turn' } as const, { usd: null as number | null, failed: 0, isTested: false }, { shape: 'turn-1' })
 const steps = atom({ plugin: 'helpers', key: 'steps' } as const, [] as Step[], { shape: 'steps-1' })
 const footers = atom({ plugin: 'helpers', key: 'footers' } as const, [] as Footer[], { shape: 'footers-1' })
@@ -401,12 +404,30 @@ const playSounds = async (d: Dollar) => {
   ;['needs', 'error', 'tests'].forEach((file, i) => d.clock.after(1300 * (i + 1), () => void ring(d, file, true).catch(() => undefined)))
 }
 
+const askAgain = async (d: Dollar, what: 'simpler' | 'shorter' | 'translate' | 'missed') => {
+  const { language } = await read(d, latest)
+  await fill(d, askFor(what, language))
+}
+
+/** Ratings stay on this computer. A poor one also starts a line saying what was missing. */
+const rate = async (d: Dollar, rated: 'good' | 'bad') => {
+  const saved = (await d.store.get('ratings')) as { good?: number; bad?: number } | undefined
+  const counts = { good: saved?.good ?? 0, bad: saved?.bad ?? 0 }
+  counts[rated] += 1
+  await d.store.set('ratings', counts)
+  await update(d, latest, l => ({ ...l, rated }))
+
+  if (rated === 'bad') {
+    await askAgain(d, 'missed')
+  }
+}
+
 // Presets never switch a guard off: Calm only hides the extra lines and sounds.
 const applyPreset = async (d: Dollar, name: string) => {
   const how = await read(d, show)
 
   if (name === 'calm') {
-    await setShow(d, { quiet: false, off: [...new Set([...how.off, 'footer', 'question', 'summary', 'sound', 'needs', 'oops', 'tada', 'usual', 'tomorrow'])] })
+    await setShow(d, { quiet: false, off: [...new Set([...how.off, 'footer', 'question', 'summary', 'sound', 'needs', 'oops', 'tada', 'replybar', 'usual', 'tomorrow'])] })
   } else if (name === 'careful' || name === 'everything') {
     await setShow(d, { quiet: false, off: [] })
   }
@@ -467,7 +488,7 @@ export const register: Register = (on, options) => {
 
   on('session.start', async ($, e, next) => {
     for (const [name, description] of [
-      ['helpers', 'Helpers: switches, changes, steps and notes. /helpers allow-commit or allow-upload lets one held one through. /helpers sounds plays them; volume low; quiet 22-8'],
+      ['helpers', 'Helpers: switches, changes, steps and notes. /helpers allow-commit or allow-upload lets one held one through. /helpers sounds plays them; volume low; quiet 22-8; language <name>; ratings'],
       ['changes', 'Files changed in the last turn, with diffs'],
       ['steps', "Claude's task list with how long each step took"],
       ['mynotes', 'Replies you saved as notes'],
@@ -486,6 +507,8 @@ export const register: Register = (on, options) => {
     const volume = volumeOf(await $.store.get('soundVolume').catch(() => undefined))
     const hours = hoursOf(await $.store.get('soundHours').catch(() => undefined))
     await update($, sound, () => ({ volume, hours }))
+    const language = languageOf(await $.store.get('language').catch(() => undefined))
+    await update($, latest, () => ({ tail: '', rated: '' as const, language }))
     await tellLastTime($).catch(() => undefined)
 
     return next(e)
@@ -582,6 +605,7 @@ export const register: Register = (on, options) => {
       await update($, changes, () => [])
       await update($, turn, () => ({ usd, failed: 0, isTested: false }))
       rung.clear()
+      await update($, latest, l => ({ ...l, tail: '', rated: '' as const }))
     }
 
     return next(e)
@@ -686,6 +710,7 @@ export const register: Register = (on, options) => {
         : []
     const line = isOn(how, 'footer') ? factsLine(e.durationMs, spent) : ''
     const tail = tailOf(e.answer)
+    await update($, latest, l => ({ ...l, tail, rated: '' as const }))
 
     if (tail !== '' && (line !== '' || extra.length > 0)) {
       await update($, footers, list => [...list, { tail, line, extra }].slice(-30))
@@ -718,11 +743,14 @@ export const register: Register = (on, options) => {
     }
     const question = isOn(how, 'question') ? closingQuestion(e.props.text) : null
     const footer = footerFor(await read($, footers), e.props.text)
+    const last = await read($, latest)
+    // only the newest answer, so older replies stay clean
+    const hasButtons = isOn(how, 'replybar') && last.tail !== '' && tailOf(e.props.text) === last.tail
 
-    if (question === null && footer === undefined) {
+    if (question === null && footer === undefined && !hasButtons) {
       return next(e)
     }
-    const { Box, Text } = $.ui.resolve(e)
+    const { Box, Text, Button } = $.ui.resolve(e)
 
     return (
       <Box flexDirection="column">
@@ -734,6 +762,15 @@ export const register: Register = (on, options) => {
         )}
         {footer?.extra.map(x => <Text>{x}</Text>)}
         {footer !== undefined && footer.line !== '' && <Text dimColor>{footer.line}</Text>}
+        {hasButtons && (
+          <Box key="reply-bar" gap="xs" flexWrap="wrap" alignItems="center">
+            <Button key="reply-simpler" label="Simpler" onPress={() => askAgain($, 'simpler')} />
+            <Button key="reply-shorter" label="Shorter" onPress={() => askAgain($, 'shorter')} />
+            <Button key="reply-translate" label={last.language === '' ? 'Translate' : `Translate to ${last.language}`} onPress={() => askAgain($, 'translate')} />
+            {last.rated === '' ? <Button key="reply-good" label="Good" onPress={() => rate($, 'good')} /> : <Text dimColor>{last.rated === 'good' ? 'Marked good' : 'Marked not good'}</Text>}
+            {last.rated === '' && <Button key="reply-bad" label="Not good" onPress={() => rate($, 'bad')} />}
+          </Box>
+        )}
       </Box>
     )
   })
@@ -933,6 +970,20 @@ export const register: Register = (on, options) => {
       return { text: 'Playing: done, needs you, failed, tests passed.' }
     }
     const [word = '', value = ''] = e.args.trim().toLowerCase().split(/\s+/)
+
+    if (word === 'language') {
+      const language = languageOf(e.args.trim().slice(word.length))
+      await $.store.set('language', language)
+      await update($, latest, l => ({ ...l, language }))
+
+      return { text: language === '' ? 'The Translate button now asks for the language each time.' : `The Translate button now asks for ${language}.` }
+    }
+
+    if (word === 'ratings') {
+      const counts = (await $.store.get('ratings')) as { good?: number; bad?: number } | undefined
+
+      return { text: `Replies you marked here: ${counts?.good ?? 0} good, ${counts?.bad ?? 0} not good. This stays on your computer.` }
+    }
 
     if (word === 'volume') {
       if (!VOLUMES.some(v => v.id === value)) {

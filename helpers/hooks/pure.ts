@@ -18,6 +18,7 @@ export const FEATURES: readonly Feature[] = [
   { id: 'footer', label: 'Time and cost under replies' },
   { id: 'summary', label: 'Welcome-back summary' },
   { id: 'question', label: "Highlight Claude's questions" },
+  { id: 'replybar', label: 'Buttons under the latest reply' },
   { id: 'menu', label: 'Right-click extras' },
   { id: 'tomorrow', label: "Last time's recap" },
 ]
@@ -299,6 +300,23 @@ export const stepsAfter = (steps: readonly Step[], tool: string, input: Record<s
 // ------------------------------------------------------------------ under a reply
 
 export type Footer = { tail: string; line: string; extra: string[] }
+
+/** What each button under a reply puts in the message box. A translation ends open, to type the language. */
+export const askFor = (what: 'simpler' | 'shorter' | 'translate' | 'missed', language = ''): string =>
+  what === 'simpler'
+    ? 'Explain your last reply in simpler words, as if I am new to this. Keep the facts the same.'
+    : what === 'shorter'
+      ? 'Give me your last reply again, much shorter. Keep what I need to act on.'
+      : what === 'translate'
+        ? language === '' ? 'Translate your last reply into ' : `Translate your last reply into ${language}.`
+        : 'Your last reply missed what I needed: '
+
+/** A language name short and plain enough to put in a sentence. */
+export const languageOf = (v: unknown): string => {
+  const clean = typeof v === 'string' ? v.replace(/[^\p{L} ()-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 30) : ''
+
+  return clean
+}
 
 export const tailOf = (text: string): string => text.replace(/\s+/g, ' ').trim().slice(-70)
 
