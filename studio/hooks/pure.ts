@@ -26,6 +26,7 @@ export const FEATURES: readonly Feature[] = [
   { id: 'walk', label: 'Creature walks while Claude works' },
   { id: 'progress', label: 'Progress strip above the message box (hover for the card)' },
   { id: 'fireworks', label: 'Fireworks on the finish card of big tasks' },
+  { id: 'badges', label: 'Badges, levels and streaks' },
 ]
 
 export const DEFAULT_OFF: readonly string[] = ['summary', 'breaks']

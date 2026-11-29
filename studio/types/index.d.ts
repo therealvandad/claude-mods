@@ -39,6 +39,12 @@ declare module 'claude-code' {
       creature: 'pip' | 'cat' | 'fox' | 'axolotl' | 'robot' | 'dragon'
       friend: Shaped<{ name: string; hat: 'none' | 'party' | 'cap' | 'headphones' | 'tophat' | 'wizard' | 'crown'; tasks: number; isPetted: boolean }>
       pinned: boolean
+      tally: Shaped<{
+        tasks: number
+        today: number
+        saved: { bonus: number; lastDay: number; run: number; best: number; night: boolean; early: boolean; slayer: boolean; century: boolean }
+      }>
+      trophy: boolean
       under: Shaped<{ tail: string; short: string; trail: string }[]>
     }
   }
