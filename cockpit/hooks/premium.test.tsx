@@ -84,3 +84,19 @@ test('no premium color is refused, and each step bar is well formed', async () =
     expect((bar.source.match(/url\(#g\)/g) ?? []).length).toBe(2)
   }
 })
+
+test('surprise me changes the look and never repeats the current one', async ($, on) => {
+  const w = world(on)
+  await $.session.start(START)
+  await $.command.run({ command: 'bar', args: 'colors aurora' } as any)
+
+  for (let i = 0; i < 4; i += 1) {
+    const before = (w.saved.view as { colors: string }).colors
+    const out = (await $.command.run({ command: 'bar', args: 'surprise' } as any)) as any
+    const after = (w.saved.view as { colors: string }).colors
+
+    expect(out.text).toContain('Surprise: ')
+    expect(after).not.toBe(before)
+    expect(after).not.toBe('mine')
+  }
+})

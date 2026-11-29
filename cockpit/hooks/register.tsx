@@ -535,7 +535,21 @@ const unwatchSlow = async (d: Dollar, id: string) => {
   }
 }
 
+/** A premium look picked by chance, never the one already on. */
+const surprise = async (d: Dollar) => {
+  const current = (await read(d, view)).colors
+  const choices = PREMIUM_NAMES.filter(n => n !== 'mine' && n !== current)
+  const name = choices[(await d.clock.now()) % choices.length] ?? 'aurora'
+  await setView(d, { colors: name })
+
+  return colorLabel(name)
+}
+
 const runBar = async (d: Dollar, args: string) => {
+  if (args.trim().toLowerCase() === 'surprise') {
+    return { text: `Surprise: ${await surprise(d)}.` }
+  }
+
   const mine = /^mylook\s+(#[0-9a-f]{6})\s+(#[0-9a-f]{6})$/i.exec(args.trim())
 
   if (mine !== null) {
@@ -631,7 +645,7 @@ const runBar = async (d: Dollar, args: string) => {
     const how = await read(d, view)
     const chatNow = how.chat === false ? 'off' : how.chatStyle === 'clean' ? 'clean' : 'roomy'
 
-    return { text: `/${barName} mylook #rrggbb #rrggbb · /${barName} living on|off · /${barName} sound on|off\n/${barName} daytime on|off · /${barName} star on|off · /${barName} confetti on|off\n/${barName} perproject on|off · /${barName} daily on|off · /${barName} sound hum|rain|ocean|forest|cafe\n/${barName} size|glass|corners (premium looks)\n/${barName} colors ${COLOR_NAMES.join('|')} (now ${colorName(how.colors)})\n/${barName} rows on|off (now ${how.rows === false ? 'off' : 'on'})\n/${barName} chat roomy|clean|off (now ${chatNow})\n/${barName} look plain|rich (now ${how.look})\n${out.text}` }
+    return { text: `/${barName} mylook #rrggbb #rrggbb · /${barName} living on|off · /${barName} sound on|off\n/${barName} daytime on|off · /${barName} star on|off · /${barName} confetti on|off\n/${barName} perproject on|off · /${barName} daily on|off · /${barName} sound hum|rain|ocean|forest|cafe\n/${barName} size|glass|corners (premium looks)\n/${barName} surprise\n/${barName} colors ${COLOR_NAMES.join('|')} (now ${colorName(how.colors)})\n/${barName} rows on|off (now ${how.rows === false ? 'off' : 'on'})\n/${barName} chat roomy|clean|off (now ${chatNow})\n/${barName} look plain|rich (now ${how.look})\n${out.text}` }
   }
 
   if (out.isChanged) {
@@ -910,6 +924,7 @@ export const register: Register = on => {
     if (hit('theme look color glass text size corners')) {
       rows.unshift(
         <Box flexDirection="column" gap="sm">
+          <Button key="cp-surprise" variant="primary" label="Surprise me" onPress={() => surprise($)} />
           <Box gap="sm" flexWrap="wrap">
             {PREMIUM_NAMES.map(n => (
               <Box flexDirection="column" alignItems="center">

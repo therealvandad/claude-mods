@@ -5,7 +5,7 @@ import type { ThemeSetArgs, ThemeStyle } from 'claude-code'
 
 import { makeColors } from './make-colors'
 
-export type PremiumName = 'aurora' | 'midnightpro' | 'editorial' | 'obsidian' | 'abyss' | 'ember' | 'chrome' | 'space' | 'neon' | 'forestmist' | 'mine'
+export type PremiumName = 'aurora' | 'midnightpro' | 'editorial' | 'obsidian' | 'abyss' | 'ember' | 'chrome' | 'space' | 'neon' | 'forestmist' | 'glass' | 'terminal' | 'candy' | 'mine'
 export type Mood = 'idle' | 'working' | 'passed' | 'failed' | 'done' | 'win'
 export type LookOptions = { size: 'small' | 'medium' | 'large'; glass: 'clear' | 'frosted' | 'solid'; corners: 'soft' | 'sharp' }
 
@@ -21,7 +21,7 @@ type Look = {
   text: [Hex, Hex, Hex]
   accent: Hex
   heading: Hex
-  font: 'sans' | 'serif'
+  font: 'sans' | 'serif' | 'mono'
   user: Card & { stops?: [Hex, Hex]; italic?: boolean }
   reply: Card & { stops?: [Hex, Hex] }
   tool: Card
@@ -183,6 +183,51 @@ export const LOOKS = {
       blob('b', 400, 760, 700, 120, 'g1') + blob('c', 1250, 860, 720, 130, 'g1'),
     motion: drift([['a', 80, 160, 30], ['b', 52, 260, 0], ['c', 64, -280, 0]]),
   },
+  glass: {
+    label: 'Liquid Glass', mode: 'dark', page: '#0f1830', surfaces: ['#16223f', '#1d2b4d', '#26365c'], text: ['#f6f9ff', '#d4def7', '#b2bfe0'],
+    accent: '#8fe8ff', heading: '#ffffff', font: 'sans',
+    user: { text: '#ffffff', bg: '#3f6fb8cc', border: '#ffffff77', stops: ['#4a78c4cc', '#6c56b0cc'] },
+    reply: { text: '#f2f6ff', bg: '#24365ec4', border: '#ffffff55', stops: ['#33486fcc', '#1b2a4ccc'] },
+    tool: { text: '#dbe8ff', bg: '#22335ab8', border: '#ffffff33' },
+    bar: ['#8fe8ff', '#d8b8ff'],
+    art: `<defs>${glow('g1', '#3d7dd9', 0.75)}${glow('g2', '#8a5fd0', 0.65)}${glow('g3', '#2aa8a0', 0.65)}<radialGradient id="bead" cx="0.34" cy="0.28" r="0.75"><stop offset="0" stop-color="#ffffff" stop-opacity="0.85"/><stop offset="0.3" stop-color="#ffffff" stop-opacity="0.14"/><stop offset="0.85" stop-color="#bfe8ff" stop-opacity="0.05"/><stop offset="1" stop-color="#ffffff" stop-opacity="0.4"/></radialGradient></defs>` +
+      blob('a', 260, 160, 640, 300, 'g1') + blob('b', 1360, 260, 560, 320, 'g2') + blob('c', 820, 980, 760, 320, 'g3') +
+      ([['p', 1310, 190, 96], ['q', 250, 720, 130], ['r', 980, 430, 46], ['p', 640, 160, 30], ['q', 1450, 760, 62], ['r', 120, 220, 40]] as const)
+        .map(([c, x, y, r]) => `<g class="${c}"><circle cx="${x}" cy="${y}" r="${r}" fill="url(#bead)" stroke="#ffffff" stroke-opacity="0.55" stroke-width="2"/><ellipse cx="${x - r * 0.35}" cy="${y - r * 0.45}" rx="${r * 0.28}" ry="${r * 0.14}" fill="#ffffff" fill-opacity="0.65"/></g>`)
+        .join(''),
+    motion: drift([['a', 36, 200, 70], ['b', 44, -190, 90], ['c', 52, 170, -60], ['p', 24, -70, 90], ['q', 31, 110, -120], ['r', 19, -90, -70]]),
+  },
+  terminal: {
+    label: 'Amber Terminal', mode: 'dark', page: '#0c0700', surfaces: ['#140c00', '#1c1100', '#261800'], text: ['#ffbe4a', '#e8a53a', '#c48d38'],
+    accent: '#ffb02e', heading: '#ffd58a', font: 'mono',
+    user: { text: '#1a0f00', bg: '#ffb02e', border: '#ffd58a88' },
+    reply: { text: '#ffc766', bg: '#160e00f2', border: '#ffb02e66' },
+    tool: { text: '#e8a53a', bg: '#100a00f2', border: '#ffb02e55' },
+    bar: ['#ffb02e', '#ffd58a'],
+    art: `<defs>${glow('g1', '#8a5200', 0.55)}${glow('g2', '#5a3400', 0.5)}<pattern id="scan" width="8" height="18" patternUnits="userSpaceOnUse"><rect width="8" height="6" fill="#ffb02e" fill-opacity="0.12"/></pattern></defs>` +
+      blob('a', 800, 420, 900, 520, 'g1') + blob('b', 260, 900, 520, 300, 'g2') + '<rect width="1600" height="1000" fill="url(#scan)"/>' +
+      '<g class="s"><rect x="0" y="-120" width="1600" height="90" fill="#ffb02e" fill-opacity="0.09"/><rect x="0" y="-60" width="1600" height="4" fill="#ffd58a" fill-opacity="0.35"/></g>' +
+      '<g class="k"><rect x="1500" y="930" width="18" height="34" fill="#ffb02e" fill-opacity="0.8"/></g>',
+    motion: drift([['a', 40, 90, 40], ['b', 52, 140, -50]]) + '.s{animation:s 9s linear infinite}@keyframes s{to{transform:translateY(1180px)}}.k{animation:k 1.1s steps(1) infinite}@keyframes k{50%{opacity:0}}',
+  },
+  candy: {
+    label: 'Candy Pastel', mode: 'light', page: '#fdf2fb', surfaces: ['#fff7fd', '#fffbfe', '#ffffff'], text: ['#3b2147', '#5d4269', '#765c82'],
+    accent: '#a8308a', heading: '#6a2480', font: 'sans',
+    user: { text: '#2c0f3a', bg: '#ffb3d9', border: '#ff7fbf66', stops: ['#ffb0d8', '#d4bcff'] },
+    reply: { text: '#34193f', bg: '#fffffff0', border: '#ffb6db' },
+    tool: { text: '#14446b', bg: '#e6f6fff2', border: '#a9dbff' },
+    bar: ['#e0529f', '#7c9cff'],
+    art: `<defs>${glow('g1', '#ff9fce', 0.7)}${glow('g2', '#a9d8ff', 0.75)}${glow('g3', '#ffe48a', 0.65)}${glow('g4', '#c9b0ff', 0.6)}</defs>` +
+      blob('a', 200, 180, 560, 320, 'g1') + blob('b', 1400, 200, 600, 330, 'g2') + blob('c', 760, 1020, 720, 300, 'g3') + blob('d', 1300, 820, 460, 300, 'g4') +
+      Array.from({ length: 18 }, (_, i) => {
+        const x = (i * 331 + 70) % 1560
+        const y = (i * 217 + 60) % 960
+        const color = ['#ff7fbf', '#8fc8ff', '#ffd34d', '#b894ff'][i % 4]
+
+        return `<g class="${['p', 'q', 'r'][i % 3]}"><rect x="${x}" y="${y}" width="${34 + (i % 3) * 18}" height="${34 + (i % 3) * 18}" rx="${i % 2 === 0 ? 40 : 10}" fill="${color}" fill-opacity="0.6" transform="rotate(${(i * 37) % 90} ${x} ${y})"/></g>`
+      }).join(''),
+    motion: drift([['a', 40, 170, 60], ['b', 48, -180, 50], ['c', 56, 150, -60], ['d', 36, -120, -80], ['p', 17, 40, -70], ['q', 23, -60, 50], ['r', 29, 50, 60]]),
+  },
 } as unknown as Record<PremiumName, Look>
 
 const mix = (a: string, b: string, t: number): Hex => {
@@ -304,8 +349,8 @@ const GLASS = { clear: { blur: 4, opacity: 0.1 }, frosted: { blur: 14, opacity: 
 export const premiumStyle = (name: PremiumName, o: LookOptions): ThemeStyle => {
   const l = LOOKS[name]
   const [fontSize, lineHeight] = SIZES[o.size]
-  const isSoft = o.corners === 'soft' && name !== 'midnightpro' && name !== 'editorial'
-  const radius = isSoft ? 18 : o.corners === 'soft' ? 8 : 3
+  const isSoft = o.corners === 'soft' && name !== 'midnightpro' && name !== 'editorial' && name !== 'terminal'
+  const radius = isSoft ? 18 : name === 'terminal' ? 2 : o.corners === 'soft' ? 8 : 3
   const shadow = { x: 0, y: 10, blur: 28, color: l.mode === 'dark' ? '#02041066' : '#3a2a1022' } as const
 
   return {
@@ -339,7 +384,8 @@ export const premiumStyle = (name: PremiumName, o: LookOptions): ThemeStyle => {
 export const premiumTheme = (name: PremiumName, o: LookOptions): ThemeSetArgs => ({
   colors: premiumColors(name).theme,
   overrideColorScheme: LOOKS[name].mode,
-  backdrop: { scene: name, glass: { ...GLASS[o.glass], tint: LOOKS[name].page } },
+  // bubbles, candies and screen lines vanish under heavy frosting, so those looks are frosted only lightly
+  backdrop: { scene: name, glass: { ...GLASS[o.glass], ...(name === 'terminal' ? { blur: 1 } : name === 'glass' || name === 'candy' ? { blur: Math.min(GLASS[o.glass].blur, 4) } : {}), tint: LOOKS[name].page } },
 })
 
 const SEGMENTS = 10
