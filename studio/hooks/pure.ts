@@ -18,6 +18,7 @@ export const FEATURES: readonly Feature[] = [
   { id: 'breaks', label: 'Reminder to stretch every 45 minutes' },
   { id: 'garden', label: 'Task garden' },
   { id: 'banners', label: 'Moving panel banners' },
+  { id: 'progress', label: 'Progress strip above the message box (hover for the card)' },
 ]
 
 export const DEFAULT_OFF: readonly string[] = ['summary', 'breaks']

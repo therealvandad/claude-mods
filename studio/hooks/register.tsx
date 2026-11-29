@@ -43,6 +43,8 @@ import type { Entry } from './launch'
 import { folderName, groupNews, LAST, MOST_COMMITS, newsText, NO_NEWS, splitArgs, wantedOf, withProject } from './notes'
 import type { News } from './notes'
 import { bannerSvg, barSvg, colorOf, DAYS_SHOWN, perDay, STAT_COLORS } from './look'
+import { barSvgOf, cardSvg, IDLE, isPlanTool, kindOf, LINGER_MS, lineOf, ringSvg, started, viewOf, withAction, withPlan } from './progress'
+import type { Progress } from './progress'
 import type { Building, Card, Chart, Compared, Drawing, Mood, Todo, Touched } from './pure'
 
 type Dollar = Parameters<Hook<'session.start'>>[0]
@@ -99,6 +101,8 @@ const goUses = atom({ plugin: 'studio', key: 'goUses' } as const, {} as Record<s
 const goNames = atom({ plugin: 'studio', key: 'goNames' } as const, [] as string[], { shape: 'names-1' })
 const news = atom({ plugin: 'studio', key: 'news' } as const, NO_NEWS as News, { shape: 'news-2' })
 const projects = atom({ plugin: 'studio', key: 'projects' } as const, [] as string[], { shape: 'projects-1' })
+const progress = atom({ plugin: 'studio', key: 'progress' } as const, IDLE as Progress, { shape: 'progress-1' })
+const pinned = atom({ plugin: 'studio', key: 'pinned' } as const, false)
 const under = atom({ plugin: 'studio', key: 'under' } as const, [] as { tail: string; short: string; trail: string }[], { shape: 'under-1' })
 
 // This turn only; nothing redraws when these change.
@@ -110,6 +114,8 @@ let turnFiles = new Set<string>()
 let turnTests: 'passed' | 'failed' | 'none' = 'none'
 let focusTimer: { cancel: () => unknown } | undefined
 let breakTimer: { cancel: () => unknown } | undefined
+let tickTimer: { cancel: () => unknown } | undefined
+let lingerTimer: { cancel: () => unknown } | undefined
 
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
 const isOn = async (d: Dollar, id: string) => !(await read(d, off)).includes(id)
@@ -138,6 +144,51 @@ const toggle = async (d: Dollar, id: string) => {
 
   if (id === 'breaks') {
     await syncBreaks(d)
+  }
+}
+
+const stopProgressTimers = () => {
+  tickTimer?.cancel()
+  tickTimer = undefined
+  lingerTimer?.cancel()
+  lingerTimer = undefined
+}
+
+const tickProgress = async (d: Dollar) => {
+  const now = await d.clock.now()
+  await update(d, progress, p => (p.state === 'working' ? { ...p, now } : p))
+}
+
+/** A turn began: count from zero, and move the clock once a second while it runs. */
+const startProgress = async (d: Dollar) => {
+  stopProgressTimers()
+
+  if (!(await isOn(d, 'progress'))) {
+    await update(d, progress, () => IDLE)
+
+    return
+  }
+  const now = await d.clock.now()
+  await update(d, progress, () => started(now))
+  tickTimer = d.clock.every(1000, () => void tickProgress(d).catch(() => undefined))
+}
+
+/** The turn ended: the result stays for a moment, then the strip leaves. */
+const endProgress = async (d: Dollar, isAnswered: boolean) => {
+  stopProgressTimers()
+
+  if ((await read(d, progress)).state !== 'working') {
+    return
+  }
+  const now = await d.clock.now()
+  await update(d, progress, p => ({ ...p, now, state: isAnswered ? ('done' as const) : ('stopped' as const) }))
+  lingerTimer = d.clock.after(LINGER_MS, () => void update(d, progress, () => IDLE).catch(() => undefined))
+}
+
+const noteAction = async (d: Dollar, tool: string, command: string) => {
+  if (!isPlanTool(tool) && (await read(d, progress)).state === 'working') {
+    const now = await d.clock.now()
+    await update(d, progress, p => ({ ...withAction(p, kindOf(tool, isTestCommand(command))), now }))
   }
 }
 
@@ -251,7 +302,7 @@ const registerTodos = async (d: Dollar) => {
 
 const applyPreset = async (d: Dollar, name: string) => {
   const next =
-    name === 'calm' ? [...new Set([...(await read(d, off)), 'pet', 'trail', 'briefing', 'summary', 'city', 'breaks', 'garden', 'banners'])] : name === 'careful' || name === 'everything' ? [...DEFAULT_OFF] : null
+    name === 'calm' ? [...new Set([...(await read(d, off)), 'pet', 'trail', 'briefing', 'summary', 'city', 'breaks', 'garden', 'banners', 'progress'])] : name === 'careful' || name === 'everything' ? [...DEFAULT_OFF] : null
 
   if (next !== null) {
     await update(d, off, () => next)
@@ -438,6 +489,8 @@ export const register: Register = on => {
     const grown = await $.store.get(`flowers:${project}`).catch(() => undefined)
     await update($, flowers, () => (typeof grown === 'number' ? grown : 0))
     await syncBreaks($).catch(() => undefined)
+    stopProgressTimers()
+    await update($, progress, () => IDLE)
     const built = (await $.store.get(`city:${project}`).catch(() => undefined)) as Building[] | undefined
     await update($, city, () => (Array.isArray(built) ? built.slice(-24) : []))
     focusTimer?.cancel()
@@ -462,6 +515,7 @@ export const register: Register = on => {
       turnFiles = new Set()
       turnTests = 'none'
       await setMood($, 'watching')
+      await startProgress($).catch(() => undefined)
     }
 
     return next(e)
@@ -520,6 +574,11 @@ export const register: Register = on => {
     const input = e as unknown as Record<string, unknown>
     const path = EDITS.has(e.tool) ? String(input.file_path ?? '') : ''
     const before = path === '' ? null : await $.fs.read(path).catch(() => '')
+
+    // counted as it starts, so the strip names what is running now
+    if (e.agentId === undefined) {
+      await noteAction($, e.tool, String(input.command ?? '')).catch(() => undefined)
+    }
     const ran = await next(e)
     const isFailed = ran.deny !== undefined || ran.isError === true
 
@@ -571,10 +630,17 @@ export const register: Register = on => {
     }
 
     if (!isFailed) {
-      const moved = boardAfter(await read($, cards), e.tool, input)
+      const had = await read($, cards)
+      const moved = boardAfter(had, e.tool, input)
 
-      if (e.tool === 'TodoWrite' || e.tool.startsWith('mcp__ccd_turn__')) {
+      if (isPlanTool(e.tool)) {
         await update($, cards, () => moved)
+
+        // wrap_up alone is not a plan made in this turn
+        if (e.agentId === undefined && e.tool !== 'mcp__ccd_turn__wrap_up') {
+          const now = await $.clock.now()
+          await update($, progress, p => (p.state === 'working' ? withPlan(p, had, moved, now) : p))
+        }
       }
     }
 
@@ -585,6 +651,7 @@ export const register: Register = on => {
     if (e.agentId !== undefined) {
       return next(e)
     }
+    await endProgress($, e.reason === 'answer').catch(() => undefined)
 
     if ((await read($, mood)) === 'watching') {
       await setMood($, 'asleep')
@@ -654,17 +721,45 @@ export const register: Register = on => {
     }
     const hasPet = await isOn($, 'pet')
     const timer = await read($, focus)
+    const run = await read($, progress)
+    const isRunning = run.state !== 'idle' && (await isOn($, 'progress'))
 
-    if (!hasPet && timer.phase === 'off') {
+    if (!hasPet && timer.phase === 'off' && !isRunning) {
       return next(e)
     }
     const { Box, Text, Svg, Button } = $.ui.resolve(e)
     const now = await read($, mood)
     const clockText = timer.phase === 'off' ? '' : `${timer.phase === 'work' ? 'Focus' : 'Break'}: ${timer.left} min left`
 
+    // about eight pixels to a cell; the card never gets too narrow to read or wider than it needs
+    const width = Math.max(420, Math.min(560, Math.floor((e.props.bodyColumns ?? 70) * 8)))
+    const view = viewOf(run, await read($, cards))
+    const line = lineOf(view)
+    const isPinned = await read($, pinned)
+    const card = cardSvg(view, width)
+    const ring = ringSvg(view.share)
+    const strip = barSvgOf(view.parts, width)
+    const said = `${line.main}, ${line.side}`
+
     return (
       <Box flexDirection="column">
         {await next(e)}
+        {isRunning && (
+          <Box key="progress" flexDirection="column">
+            {/* the card sits above the strip, so the strip stays under the pointer when it opens */}
+            <Box display={isPinned ? 'flex' : 'none'} {...(isPinned ? {} : { hover: { display: 'flex' as const } })}>
+              <Svg source={card.source} alt={said} width={card.width} height={card.height} />
+            </Box>
+            <Box gap="sm" alignItems="center">
+              <Svg source={ring.source} alt={`${view.done} of ${view.total} steps`} width={ring.width} height={ring.height} />
+              <Button key="progress-pin" label={isPinned ? 'Close the progress card' : 'Keep the progress card open'} plain onPress={() => update($, pinned, x => !x)}>
+                <Text weight="semibold">{line.main}</Text>
+                <Text dimColor>{`   ${line.side}`}</Text>
+              </Button>
+            </Box>
+            <Svg source={strip.source} alt="Timeline of this task" width={strip.width} height={strip.height} />
+          </Box>
+        )}
         <Box gap="sm" alignItems="center">
           {hasPet && <Svg source={petSvg(now, true)} alt={SAYS[now]} width={66} height={52} isInteractive />}
           {hasPet && <Text dimColor>{SAYS[now]}</Text>}

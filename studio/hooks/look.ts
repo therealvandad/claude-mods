@@ -28,7 +28,7 @@ export const colorOf = (group: string): string => GROUP_COLORS[group] ?? '#88878
 const FONT = 'font-family="-apple-system, Segoe UI, sans-serif"'
 
 // names come from folders, so what XML cannot hold is dropped and the rest is escaped
-const safe = (s: string, most: number): string => {
+export const safe = (s: string, most: number): string => {
   const clean = s.replace(/[\u0000-\u001f\ud800-\udfff￾￿]/g, '')
 
   return (clean.length > most ? `${clean.slice(0, most - 1)}…` : clean).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')

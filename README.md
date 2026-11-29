@@ -21,7 +21,7 @@ Start with the set below. `cockpit` needs `motion` and `settings`; install those
 | `cockpit` | One tabbed cockpit pane (overview, tool timeline, files, todo, history, errors, links, palette) plus a git/spend band, forecasts, shelves and pins | 105 |
 | `helpers` | Quiet helpers: plain-words approvals, delete preview, secret, commit and upload guards, changes and steps panels, time and cost under replies, welcome-back summary, right-click extras, notes and /quietmode | 20 |
 | `sidekick` | Claim checker, loose ends, standing rules, prompt queue, daily summary, project card, running servers, file rewind, sensitive-file and branch warnings, right-click teach and prove | 7 |
-| `studio` | A whiteboard Claude can draw on, a creature above the message box, a task board, before and after views, a note of installs, deletes and websites, a morning briefing and optional reply summaries | 28 |
+| `studio` | A whiteboard Claude can draw on, a creature above the message box, a task board, before and after views, a note of installs, deletes and websites, a morning briefing and optional reply summaries | 33 |
 | `motion` | Calm motion for the interface: eased gauges, number tickers, status typing and pulse, tool-row shimmer and check pops, spring timer ring, idle breathing, test celebration, and a /motion on\|off switch | 25 |
 | `settings` | Shared look-and-feel settings (accent, density, icons, preset) that other mods can read; /cfg to change them | 46 |
 | `mod-manager` | Front door for a collection of mods and other Claude plugins: catalog, installed list, bundles, remote update check, and install/enable/disable/update/uninstall command lines you can copy or run after a two-step confirm | 104 |
@@ -75,6 +75,7 @@ Start with the set below. `cockpit` needs `motion` and `settings`; install those
 - `/whatsnew [folder] [7d|30]`: release notes from a project's git history, sorted into new, fixed and changed, with a chart of commits per day for the last 14 days
 - Moving banners on the launcher and release notes panels (switch: "Moving panel banners" in `/mmsettings`)
 - A small creature above the message box
+- A progress strip above the message box while Claude works: a slim line normally, a big card on hover (click keeps it open) with the step ring, time so far, a time-left guess and a colored timeline of the task
 - `/board`, `/compare`, `/changed`, `/brief`: task board, before and after, installs and deletes and websites, where a project was left
 - Warnings boxed above replies, a failing-test checklist (`/failing`), a chart tool for Claude (`/chart`), a code city (`/city`)
 - A focus timer with breaks (`/pomodoro`), a stretch reminder (`/breaks`, off by default), a task garden (`/garden`)
@@ -131,7 +132,7 @@ These are extras. Many overlap, and installing them all at once makes the app cl
 ## Status
 
 - Built and tested on macOS with Claude Code 2.1.330. Other systems are untested.
-- 2317 automated tests across 49 mods pass; 2 mods have no tests. Tests do not paint the screen, so a passing mod can still look wrong in the app.
+- 2322 automated tests across 49 mods pass; 2 mods have no tests. Tests do not paint the screen, so a passing mod can still look wrong in the app.
 - The safety mods (`tool-guard`, `safety-pro`, `controls`, `control-kit`) and the guards in `helpers` are aids, **not a security boundary**. Do not rely on them to stop a harmful command.
 - The marketplace is named `local-mods`.
 

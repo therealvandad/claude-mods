@@ -25,6 +25,16 @@ declare module 'claude-code' {
       briefing: Shaped<string[]>
       drawing: Shaped<{ title: string; nodes: { id: string; label: string }[]; edges: { from: string; to: string; label?: string }[]; note: string }>
       mood: 'asleep' | 'watching' | 'happy' | 'sad'
+      progress: Shaped<{
+        state: 'idle' | 'working' | 'done' | 'stopped'
+        startedAt: number
+        now: number
+        stepAt: number
+        actions: number
+        isPlanned: boolean
+        parts: { kind: 'read' | 'edit' | 'run' | 'test' | 'other'; n: number }[]
+      }>
+      pinned: boolean
       under: Shaped<{ tail: string; short: string; trail: string }[]>
     }
   }
