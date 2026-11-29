@@ -3,7 +3,15 @@ declare module 'claude-code' {
     studio: {
       panelQuery: string
       off: Shaped<string[]>
-      tab: 'board' | 'compare' | 'changed' | 'briefing'
+      tab: 'board' | 'compare' | 'changed' | 'briefing' | 'failing' | 'city' | 'focus' | 'links' | 'commands' | 'todo' | 'garden'
+      links: Shaped<string[]>
+      runs: Shaped<string[]>
+      todos: Shaped<{ id: number; text: string; isDone: boolean }[]>
+      flowers: number
+      failing: Shaped<{ name: string; isFixed: boolean }[]>
+      chart: Shaped<{ title: string; kind: 'bar' | 'line'; labels: string[]; values: number[] }>
+      city: Shaped<{ floors: number; state: 'plain' | 'flag' | 'fire' }[]>
+      focus: Shaped<{ phase: 'off' | 'work' | 'break'; left: number }>
       cards: Shaped<{ label: string; status: string }[]>
       compared: Shaped<{ path: string; before: string[]; after: string[]; at: number }[]>
       picked: number

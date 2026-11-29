@@ -3,6 +3,7 @@ import type { ElementTable, Hook, Register, Timer } from 'claude-code'
 
 // Global reduced-motion switch: owned by the `motion` mod (`/motion on|off`).
 const moodAtom = atom({ plugin: 'cockpit', key: 'mood' } as const, 'idle' as Mood)
+const hadFailure = atom({ plugin: 'cockpit', key: 'hadFailure' } as const, false)
 const panelQuery = atom({ plugin: 'cockpit', key: 'panelQuery' } as const, '')
 const motionIsOn = atom({ plugin: 'motion', key: 'isOn' } as const, true)
 // Shared look switches owned by the `settings` mod (read only): calm means no decorative motion.
@@ -50,7 +51,7 @@ import type { View } from './plain'
 import { drawSteps, stepsOf, styleFor } from './chat'
 import { isColor, isPremium, PREMIUM_NAMES, premiumStyle, scene, setMine, stepBar } from './premium'
 import type { Mood } from './premium'
-import { soundFor } from './sound'
+import { SCAPES, scapeOf, soundFor } from './sound'
 import type { LookOptions } from './premium'
 import { COLOR_NAMES, colorLabel, colorName, themeFor } from './colors'
 import { addMark, drawNote, errorNote, markNote, settleMarks, SLOW_MS, slowNote } from './rows'
@@ -414,7 +415,7 @@ const applyChatLook = async (d: Dollar) => {
   const isWorking = (await read(d, moodAtom)) === 'working'
   // A premium look brings its own message cards; the other themes keep the chosen chat style.
   const look = { ...themeFor(name, options), ...(how.chat === false ? {} : { style: isPremium(name) ? premiumStyle(name, options) : styleFor(how.chatStyle) }) }
-  const said = await d.theme.set(how.sound === true ? { ...look, sound: soundFor(isWorking) } : look).then(
+  const said = await d.theme.set(how.sound === true ? { ...look, sound: soundFor(isWorking, scapeOf(how.scape)) } : look).then(
     r => (r.isDrawn ? 'The app accepted it.' : `The app is not drawing it: ${'reason' in r ? String(r.reason) : 'no reason given'}`),
     (e: unknown) => `The app refused it: ${String(e).slice(0, 200)}`,
   )
@@ -426,7 +427,16 @@ const setView = async (d: Dollar, patch: Partial<View>) => {
   await update(d, view, () => next)
   await d.store.set('view', next)
 
-  if ([patch.chat, patch.chatStyle, patch.colors, patch.size, patch.glass, patch.corners, patch.sound, patch.mineA, patch.mineB].some(x => x !== undefined)) {
+  // with a theme per project, choosing one keeps it for the folder at hand
+  if (patch.colors !== undefined && next.perProject === true) {
+    const cwd = (await read(d, barLive)).cwd
+
+    if (cwd !== '') {
+      await d.store.set(`theme:${projectKey(cwd)}`, patch.colors)
+    }
+  }
+
+  if ([patch.chat, patch.chatStyle, patch.colors, patch.size, patch.glass, patch.corners, patch.sound, patch.scape, patch.mineA, patch.mineB].some(x => x !== undefined)) {
     if (next.chat === false && colorName(next.colors) === 'app' && next.sound !== true) {
       await d.theme.clear().catch(() => undefined)
     } else {
@@ -449,6 +459,33 @@ const rememberPrompt = async (d: Dollar, text: string) => {
   if (next !== kept) {
     await update(d, myPrompts, () => next)
     await d.store.set('myprompts', next)
+  }
+}
+
+/** Which premium look today gets: the same all day, a different one tomorrow. */
+const lookOfDay = (day: string) => {
+  const choices = PREMIUM_NAMES.filter(n => n !== 'mine')
+  const sum = [...day].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 100003, 7)
+
+  return choices[sum % choices.length] ?? 'aurora'
+}
+
+/** At the start of a session: this project's own theme if kept, else today's look if wanted. */
+const themeForNow = async (d: Dollar, cwd: string) => {
+  const how = await read(d, view)
+  let colors = how.colors
+
+  if (how.daily === true) {
+    colors = lookOfDay(new Date(await d.clock.now()).toISOString().slice(0, 10))
+  }
+
+  if (how.perProject === true) {
+    const kept = await d.store.get(`theme:${projectKey(cwd)}`)
+    colors = typeof kept === 'string' ? colorName(kept) : colors
+  }
+
+  if (colors !== how.colors) {
+    await update(d, view, v => ({ ...v, colors }))
   }
 }
 
@@ -505,6 +542,23 @@ const runBar = async (d: Dollar, args: string) => {
     await setView(d, { mineA: (mine[1] ?? '').toLowerCase(), mineB: (mine[2] ?? '').toLowerCase(), colors: 'mine' })
 
     return { text: 'My look is on, built from your two colors.' }
+  }
+  const scape = /^sound\s+(hum|rain|ocean|forest|cafe)$/i.exec(args.trim())?.[1]?.toLowerCase()
+
+  if (scape !== undefined) {
+    await setView(d, { sound: true, scape: scapeOf(scape) })
+
+    return { text: `Sound: ${scape}. It plays while Claude works, after you press the speaker in the title bar.` }
+  }
+  const extra = /^(daytime|star|confetti|perproject|daily)\s+(on|off)$/i.exec(args.trim())
+
+  if (extra !== null) {
+    const word = (extra[1] ?? '').toLowerCase()
+    const key = word === 'perproject' ? 'perProject' : word
+    const isOn = (extra[2] ?? '').toLowerCase() === 'on'
+    await setView(d, { [key]: isOn } as Partial<View>)
+
+    return { text: `${key} ${isOn ? 'on' : 'off'}.` }
   }
   const sounds = /^(sound|living)\s+(on|off)$/i.exec(args.trim())
 
@@ -577,7 +631,7 @@ const runBar = async (d: Dollar, args: string) => {
     const how = await read(d, view)
     const chatNow = how.chat === false ? 'off' : how.chatStyle === 'clean' ? 'clean' : 'roomy'
 
-    return { text: `/${barName} mylook #rrggbb #rrggbb · /${barName} living on|off · /${barName} sound on|off\n/${barName} size|glass|corners (premium looks)\n/${barName} colors ${COLOR_NAMES.join('|')} (now ${colorName(how.colors)})\n/${barName} rows on|off (now ${how.rows === false ? 'off' : 'on'})\n/${barName} chat roomy|clean|off (now ${chatNow})\n/${barName} look plain|rich (now ${how.look})\n${out.text}` }
+    return { text: `/${barName} mylook #rrggbb #rrggbb · /${barName} living on|off · /${barName} sound on|off\n/${barName} daytime on|off · /${barName} star on|off · /${barName} confetti on|off\n/${barName} perproject on|off · /${barName} daily on|off · /${barName} sound hum|rain|ocean|forest|cafe\n/${barName} size|glass|corners (premium looks)\n/${barName} colors ${COLOR_NAMES.join('|')} (now ${colorName(how.colors)})\n/${barName} rows on|off (now ${how.rows === false ? 'off' : 'on'})\n/${barName} chat roomy|clean|off (now ${chatNow})\n/${barName} look plain|rich (now ${how.look})\n${out.text}` }
   }
 
   if (out.isChanged) {
@@ -811,11 +865,11 @@ const loadStore = async (d: Dollar) => {
 
 const applyPanelPreset = async (d: Dollar, name: string) => {
   if (name === 'calm') {
-    await setView(d, { rows: false, alert: false, clean: true })
+    await setView(d, { rows: false, alert: false, clean: true, star: false, confetti: false })
   } else if (name === 'careful') {
     await setView(d, { rows: true, clean: false })
   } else if (name === 'everything') {
-    await setView(d, { rows: true, alert: true, clean: false })
+    await setView(d, { rows: true, alert: true, clean: false, star: true, confetti: true })
   }
 }
 
@@ -840,6 +894,12 @@ export const register: Register = on => {
       ) : null
     const rows = [
       Row('cp-living', 'Backdrop reacts to Claude', how.living === false ? 'Off' : 'On', () => setView($, { living: how.living === false })),
+      Row('cp-perproject', 'A theme for each project', how.perProject === true ? 'On' : 'Off', () => setView($, { perProject: how.perProject !== true })),
+      Row('cp-daily', 'A different premium look each day', how.daily === true ? 'On' : 'Off', () => setView($, { daily: how.daily !== true })),
+      Row('cp-scape', 'Soundscape', scapeOf(how.scape), () => setView($, { sound: true, scape: SCAPES[(SCAPES.indexOf(scapeOf(how.scape)) + 1) % SCAPES.length] })),
+      Row('cp-daytime', 'Colors follow the time of day', how.daytime === true ? 'On' : 'Off', () => setView($, { daytime: how.daytime !== true })),
+      Row('cp-star', 'Shooting star when a task finishes', how.star === false ? 'Off' : 'On', () => setView($, { star: how.star === false })),
+      Row('cp-confetti', 'Confetti when failing tests start passing', how.confetti === false ? 'Off' : 'On', () => setView($, { confetti: how.confetti === false })),
       Row('cp-sound', 'Soft sound (press the title bar speaker)', how.sound === true ? 'On' : 'Off', () => setView($, { sound: how.sound !== true })),
       Row('cp-rows', 'Notes under rows', how.rows === false ? 'Off' : 'On', () => setView($, { rows: how.rows === false })),
       Row('cp-clean', 'Row above the message box', how.clean ? 'Off' : 'On', () => setView($, { clean: !how.clean })),
@@ -925,6 +985,7 @@ export const register: Register = on => {
     // The three awaits below can fail on a host without a store or usage ledger.
     await loadStore($).catch(() => undefined)
     await loadView($).catch(() => undefined)
+    await themeForNow($, e.cwd).catch(() => undefined)
 
     const wanted = await read($, view)
 
@@ -1007,6 +1068,7 @@ export const register: Register = on => {
         return { ...reduceTurnStart(l, at), before }
       })
       await syncTicker($, config, true)
+      await update($, hadFailure, () => false)
       await setMood($, 'working')
       await followWork($)
     }
@@ -1176,7 +1238,10 @@ export const register: Register = on => {
 
       if (ran.deny === undefined) {
         await update($, editMarks, m => settleMarks(m, ok))
-        await setMood($, ok ? 'passed' : 'failed')
+        // tests that pass after failing in the same turn are a win worth confetti
+        const isWin = ok && (await read($, hadFailure)) && (await read($, view)).confetti !== false
+        await update($, hadFailure, was => was || !ok)
+        await setMood($, isWin ? 'win' : ok ? 'passed' : 'failed')
       }
     }
     await addLinks($, urlsIn(output), endedAt)
@@ -1194,7 +1259,10 @@ export const register: Register = on => {
       const ended = await read($, moodAtom)
 
       // a result stays lit for a moment, then the sky calms
-      if (ended === 'working') {
+      if (ended === 'working' && e.reason === 'answer' && (await read($, view)).star !== false) {
+        await setMood($, 'done')
+        $.clock.after(4000, () => void setMood($, 'idle').catch(() => undefined))
+      } else if (ended === 'working') {
         await setMood($, 'idle')
       } else if (ended !== 'idle') {
         $.clock.after(9000, () => void setMood($, 'idle').catch(() => undefined))
@@ -1334,7 +1402,10 @@ export const register: Register = on => {
     setMine(how.mineA ?? '', how.mineB ?? '')
     const mood = how.living === false ? 'idle' : await read($, moodAtom)
 
-    return <Svg source={scene(wanted, isMoving, mood)} alt="A slow, soft backdrop" isInteractive />
+    // the hour is read as the scene is drawn, so it moves on whenever the light changes
+    const hour = how.daytime === true ? new Date(await $.clock.now()).getHours() : null
+
+    return <Svg source={scene(wanted, isMoving, mood, hour)} alt="A slow, soft backdrop" isInteractive />
   })
 
   // The app keeps its own working row (what it is doing, time, tokens); the step line goes under it.

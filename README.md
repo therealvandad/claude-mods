@@ -18,10 +18,10 @@ Start with the set below. `cockpit` needs `motion` and `settings`; install those
 
 | Mod | What it does | Tests |
 | --- | --- | --- |
-| `cockpit` | One tabbed cockpit pane (overview, tool timeline, files, todo, history, errors, links, palette) plus a git/spend band, forecasts, shelves and pins | 100 |
+| `cockpit` | One tabbed cockpit pane (overview, tool timeline, files, todo, history, errors, links, palette) plus a git/spend band, forecasts, shelves and pins | 105 |
 | `helpers` | Quiet helpers: plain-words approvals, delete preview, secret and commit guards, changes and steps panels, time and cost under replies, welcome-back summary, right-click extras, notes and /quietmode | 13 |
 | `sidekick` | Claim checker, loose ends, standing rules, prompt queue, daily summary, project card, running servers, file rewind, sensitive-file and branch warnings, right-click teach and prove | 7 |
-| `studio` | A whiteboard Claude can draw on, a creature above the message box, a task board, before and after views, a note of installs, deletes and websites, a morning briefing and optional reply summaries | 7 |
+| `studio` | A whiteboard Claude can draw on, a creature above the message box, a task board, before and after views, a note of installs, deletes and websites, a morning briefing and optional reply summaries | 15 |
 | `motion` | Calm motion for the interface: eased gauges, number tickers, status typing and pulse, tool-row shimmer and check pops, spring timer ring, idle breathing, test celebration, and a /motion on\|off switch | 25 |
 | `settings` | Shared look-and-feel settings (accent, density, icons, preset) that other mods can read; /cfg to change them | 46 |
 | `mod-manager` | Front door for a collection of mods and other Claude plugins: catalog, installed list, bundles, remote update check, and install/enable/disable/update/uninstall command lines you can copy or run after a two-step confirm | 104 |
@@ -33,9 +33,12 @@ Start with the set below. `cockpit` needs `motion` and `settings`; install those
 ### What `cockpit` adds
 
 - A chat look: `/bar chat roomy|clean|off`
-- Premium looks with an animated backdrop, frosted glass, message cards and a step bar: Aurora Glass, Midnight Pro, Editorial, Obsidian Gold, Abyss, Ember Dusk (`/bar colors aurora`)
+- Premium looks with an animated backdrop, frosted glass, message cards and a step bar: Aurora Glass, Midnight Pro, Editorial, Obsidian Gold, Abyss, Ember Dusk, Liquid Chrome, Deep Space, Neon City, Forest Mist (`/bar colors aurora`)
 - Plain color themes: paper, midnight, contrast, nord, forest, ocean, rose, mocha, sunset, lavender, graphite, mint, berry, sand, solar. `/bar colors app` brings back the app's own
 - The backdrop of a premium look reacts: it lights up while Claude works and turns green or red with test results (`/bar living on|off`)
+- A shooting star when a task finishes and confetti when failing tests start passing (`/bar star|confetti on|off`)
+- Colors that follow the time of day, a theme for each project, or a different look each day (`/bar daytime|perproject|daily on|off`)
+- Soundscapes: `/bar sound hum|rain|ocean|forest|cafe`
 - Your own look from two colors: `/bar mylook #ff8800 #00aa88`. Soft sound, off by default: `/bar sound on`, then press the speaker in the title bar
 - Options for the premium looks: `/bar size small|medium|large`, `/bar glass clear|frosted|solid`, `/bar corners soft|sharp`
 - Right-click a reply or selected text: explain simpler, shorter, how to test it, pin it
@@ -69,6 +72,9 @@ Start with the set below. `cockpit` needs `motion` and `settings`; install those
 - A whiteboard tool Claude can draw diagrams on
 - A small creature above the message box
 - `/board`, `/compare`, `/changed`, `/brief`: task board, before and after, installs and deletes and websites, where a project was left
+- Warnings boxed above replies, a failing-test checklist (`/failing`), a chart tool for Claude (`/chart`), a code city (`/city`)
+- A focus timer with breaks (`/pomodoro`), a stretch reminder (`/breaks`, off by default), a task garden (`/garden`)
+- Collected links (`/links`) and commands that worked (`/ran`); a to-do list you and Claude share (`/mytodo`)
 - An optional one-line summary above long replies (off by default; it calls a model, which costs extra)
 
 ## Everything else
@@ -121,7 +127,7 @@ These are extras. Many overlap, and installing them all at once makes the app cl
 ## Status
 
 - Built and tested on macOS with Claude Code 2.1.330. Other systems are untested.
-- 2284 automated tests across 49 mods pass; 2 mods have no tests. Tests do not paint the screen, so a passing mod can still look wrong in the app.
+- 2297 automated tests across 49 mods pass; 2 mods have no tests. Tests do not paint the screen, so a passing mod can still look wrong in the app.
 - The safety mods (`tool-guard`, `safety-pro`, `controls`, `control-kit`) and the guards in `helpers` are aids, **not a security boundary**. Do not rely on them to stop a harmful command.
 - The marketplace is named `local-mods`.
 

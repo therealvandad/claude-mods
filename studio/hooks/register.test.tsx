@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { boardAfter, compare, drawingOf, drawingSvg, levelsOf, petSvg, touchedBy, trailLine, NOTHING } from './pure'
+import { addBuilding, gardenSvg, keptCommand, linksIn, boardAfter, chartOf, chartSvg, citySvg, compare, drawingOf, drawingSvg, failingTests, levelsOf, petSvg, touchedBy, trailLine, warningsIn, NOTHING } from './pure'
 
 const START = { cwd: '/work/demo', surface: 'desktop', isInteractive: true } as const
 const TOOL = 'mcp__studio__whiteboard'
@@ -15,6 +15,7 @@ const world = (on: (...args: any[]) => unknown, init: Record<string, unknown> = 
     tools: [] as string[],
     filled: [] as string[],
     fails: false,
+    failText: 'x',
     asked: 0,
   }
 
@@ -71,7 +72,7 @@ const world = (on: (...args: any[]) => unknown, init: Record<string, unknown> = 
       w.files[name] = w.next[name] ?? ''
     }
 
-    return w.fails ? { isError: true, result: 'x', text: 'x' } : { result: {}, text: 'ok' }
+    return w.fails ? { isError: true, result: 'x', text: w.failText } : { result: {}, text: 'ok' }
   })
   on('ui.render', () => ({ type: 'Text', props: {}, children: ['app row'] }))
 
@@ -91,7 +92,7 @@ test('Claude can draw on the whiteboard, and what it draws is cleaned', async ($
   mock.clock(on, { now: 1000 })
   const w = world(on)
   await $.session.start(START)
-  expect(w.tools).toEqual(['whiteboard'])
+  expect(w.tools).toEqual(['whiteboard', 'chart', 'todos'])
 
   const out = await $.tool.call({
     tool: TOOL,
@@ -210,4 +211,153 @@ test('the readings and drawings themselves', async () => {
   for (const svg of [picture, petSvg('asleep', true), petSvg('happy', false), petSvg('sad', true)]) {
     expect(svg).not.toMatch(/="[^"<>]*"[A-Za-z]/)
   }
+})
+
+test('a warning in a reply is boxed above it; an ordinary reply is untouched', async ($, on) => {
+  mock.clock(on, { now: 1000 })
+  world(on)
+  await $.session.start(START)
+  const ui = await $.ui.mount(reply('Done. Careful: this will permanently delete the old table.'))
+  expect(await words(ui)).toContain('⚠ Careful: this will permanently delete the old table.')
+  await ui.unmount()
+  const plain = await $.ui.mount(reply('All good.'))
+  expect(await words(plain)).toBe('app row')
+  await plain.unmount()
+})
+
+test('failing tests become a checklist that a passing run ticks off, and the city grows', async ($, on) => {
+  mock.clock(on, { now: 1000 })
+  const w = world(on)
+  w.next = { 'a.ts': 'x' }
+  w.files = { 'a.ts': '' }
+  await $.session.start(START)
+  await turn($)
+  w.fails = true
+  w.failText = '  ✗ adds numbers [3ms]\n  ✗ saves the file'
+  await $.tool.call({ tool: 'Bash', tool_use_id: 't1', command: 'npm test' } as any)
+  await run($, 'failing')
+  const list = await $.ui.mount(pane('studio'))
+  expect(await words(list)).toContain('0 of 2 fixed')
+  await list.press({ key: 'fix-1' })
+  expect(w.filled).toEqual(['Fix this failing test and run it again: saves the file'])
+  w.fails = false
+  await $.tool.call({ tool: 'Edit', tool_use_id: 'e', file_path: '/work/demo/a.ts', old_string: '', new_string: 'x' } as any)
+  await $.tool.call({ tool: 'Bash', tool_use_id: 't2', command: 'npm test' } as any)
+  await $.turn.complete(done('Fixed.'))
+  expect(await words(list)).toContain('2 of 2 fixed')
+  await list.unmount()
+
+  expect(Object.keys(w.saved).some(k => k.startsWith('city:'))).toBe(true)
+  await run($, 'city')
+  const ui = await $.ui.mount(pane('studio'))
+  expect(await words(ui)).toContain('1 building: 1 with passing tests, 0 on fire')
+  expect(String((await ui.find({ type: 'Svg' }))?.props.source)).toContain('#ffd98a')
+  await ui.unmount()
+})
+
+test('Claude can show a chart, and bad numbers draw nothing', async ($, on) => {
+  mock.clock(on, { now: 1000 })
+  const w = world(on)
+  await $.session.start(START)
+  const out = await $.tool.call({ tool: 'mcp__studio__chart', title: 'Sales', labels: ['a', 'b'], values: [3, 7] } as any)
+  expect(String((out as any).result)).toContain('2 values')
+  expect(w.opened).toEqual(['studio-chart'])
+  const ui = await $.ui.mount(pane('studio-chart'))
+  expect(String((await ui.find({ type: 'Svg' }))?.props.source)).toContain('Sales')
+  await ui.unmount()
+  const bad = await $.tool.call({ tool: 'mcp__studio__chart', title: 'x', labels: ['a'], values: [-1] } as any)
+  expect(String((bad as any).result)).toContain('Nothing was drawn')
+})
+
+test('the focus timer offers a break and then ends', async ($, on) => {
+  const clock = mock.clock(on, { now: 1000 })
+  const w = world(on)
+  await $.session.start(START)
+  await $.command.run({ command: 'pomodoro', args: '2' } as any)
+  const band = await $.ui.mount(BAND)
+  expect(await words(band)).toContain('Focus: 2 min left')
+  await clock.advance(60_000)
+  expect(await words(band)).toContain('Focus: 1 min left')
+  await clock.advance(60_000)
+  expect(await words(band)).toContain('Break: 5 min left')
+  await clock.advance(5 * 60_000)
+  expect(await words(band)).not.toContain('min left')
+  expect(w.toasts.slice(1)).toEqual(['Time for a 5 minute break.', 'Break over. Back to it when you are ready.'])
+  await band.unmount()
+})
+
+test('the new readings and pictures', async () => {
+  expect(failingTests('  ✗ adds numbers [3ms]\n(fail) saves the file\nFAILED tests/a.py::test_x - boom\n--- FAIL: TestY (0.0s)\nok')).toEqual(['adds numbers', 'saves the file', 'tests/a.py::test_x', 'TestY'])
+  expect(warningsIn('```\nwarning: in code\n```\nNothing here.')).toEqual([])
+  expect(chartOf({ labels: [], values: [] })).toBeNull()
+  const c = chartOf({ title: '<t>', kind: 'line', labels: ['a', 'b'], values: [0, 0] })
+  const pictures = [c === null ? '' : chartSvg(c).source, citySvg(addBuilding(addBuilding([], 3, 'failed'), 20, 'none'), true).source]
+
+  expect(pictures[0]).toContain('&lt;t&gt;')
+  for (const svg of pictures) {
+    expect(svg).not.toMatch(/="[^"<>]*"[A-Za-z]/)
+    expect(svg).not.toContain('NaN')
+  }
+})
+
+test('links and working commands are collected, private ones are not', async ($, on) => {
+  mock.clock(on, { now: 1000 })
+  const w = world(on)
+  await $.session.start(START)
+  await $.tool.call({ tool: 'Bash', tool_use_id: 'a', command: 'npm run build' } as any)
+  await $.tool.call({ tool: 'Bash', tool_use_id: 'b', command: 'export API_KEY=abc' } as any)
+  await $.turn.complete(done('See https://example.com/docs. And https://x.test/?token=1'))
+  await run($, 'ran')
+  const ui = await $.ui.mount(pane('studio'))
+  await ui.press({ key: 'kept-0' })
+  await ui.press({ key: 'tab-links' })
+  await ui.press({ key: 'kept-0' })
+
+  expect(w.filled).toEqual(['Run `npm run build` and tell me the result.', 'https://example.com/docs'])
+  expect(await ui.find({ type: 'Button', key: 'kept-1' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('the to-do list is shared by you and Claude', async ($, on) => {
+  mock.clock(on, { now: 1000 })
+  const w = world(on)
+  await $.session.start(START)
+  await $.command.run({ command: 'mytodo', args: 'buy a domain' } as any)
+  const listed = await $.tool.call({ tool: 'mcp__studio__todos', action: 'add', text: 'write tests' } as any)
+  expect(String((listed as any).result)).toBe('1. [open] buy a domain\n2. [open] write tests')
+  const after = await $.tool.call({ tool: 'mcp__studio__todos', action: 'done', id: 1 } as any)
+  expect(String((after as any).result)).toContain('1. [done] buy a domain')
+  await $.command.run({ command: 'mytodo', args: '' } as any)
+  const ui = await $.ui.mount(pane('studio'))
+  expect(await words(ui)).toContain('✓ buy a domain')
+  await ui.press({ key: 'remove-1' })
+  expect(await words(ui)).not.toContain('buy a domain')
+  expect(Object.keys(w.saved).some(k => k.startsWith('todos:'))).toBe(true)
+  await ui.unmount()
+})
+
+test('the stretch reminder is off until switched on; the garden counts finished tasks', async ($, on) => {
+  const clock = mock.clock(on, { now: 1000 })
+  const w = world(on)
+  await $.session.start(START)
+  const before = w.toasts.length
+  await clock.advance(46 * 60_000)
+  expect(w.toasts.length).toBe(before)
+  await $.command.run({ command: 'breaks', args: '' } as any)
+  await clock.advance(46 * 60_000)
+  expect(w.toasts.slice(before)).toEqual(['Time to stretch and drink some water.'])
+  await $.command.run({ command: 'breaks', args: '' } as any)
+  await clock.advance(46 * 60_000)
+  expect(w.toasts.slice(before)).toHaveLength(1)
+
+  await $.turn.complete(done('one'))
+  await $.turn.complete(done('two'))
+  await run($, 'garden')
+  const ui = await $.ui.mount(pane('studio'))
+  expect(await words(ui)).toContain('2 finished tasks in this project')
+  await ui.unmount()
+  expect(gardenSvg(99, true).source.match(/<g class="s/g)).toHaveLength(40)
+  expect(gardenSvg(3, false).source).not.toMatch(/="[^"<>]*"[A-Za-z]/)
+  expect(linksIn('go to https://a.dev/x).')).toEqual(['https://a.dev/x'])
+  expect(keptCommand('curl -H "Authorization: x" y')).toBe('')
 })

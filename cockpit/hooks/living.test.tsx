@@ -89,3 +89,79 @@ test('a look built from two colors is accepted and uses them', async ($, on) => 
   expect(scene('mine', true)).toContain('#ff8800')
   expect(buildMine('nonsense', '#000000').label).toBe('My look')
 })
+
+test('a finished task sends a shooting star, then the sky calms', async ($, on) => {
+  const clock = mock.clock(on, { now: 1000 })
+  world(on)
+  await $.session.start(START)
+  const ui = await $.ui.mount(SCENE)
+  await $.turn.start({ text: 'go', turnId: 't' } as any)
+  await $.turn.complete(done)
+  expect(await source(ui)).toContain('class="sh"')
+  await clock.advance(5000)
+  expect(await source(ui)).not.toContain('class="sh"')
+  await ui.unmount()
+})
+
+test('confetti falls when failing tests start passing, and not for a first pass', async ($, on) => {
+  mock.clock(on, { now: 1000 })
+  const w = world(on)
+  await $.session.start(START)
+  const ui = await $.ui.mount(SCENE)
+  await $.turn.start({ text: 'go', turnId: 't' } as any)
+  await $.tool.call({ tool: 'Bash', tool_use_id: 'a', command: 'npm test' } as any)
+  expect(await source(ui)).not.toContain('class="cf"')
+  w.fails = true
+  await $.tool.call({ tool: 'Bash', tool_use_id: 'b', command: 'npm test' } as any)
+  w.fails = false
+  await $.tool.call({ tool: 'Bash', tool_use_id: 'c', command: 'npm test' } as any)
+  expect(await source(ui)).toContain('class="cf"')
+  await ui.unmount()
+})
+
+test('colors follow the hour only when chosen', async () => {
+  expect(scene('aurora', true)).not.toContain('url(#hour)')
+  expect(scene('aurora', true, 'idle', 6)).toContain('#ff9ab0')
+  expect(scene('aurora', true, 'idle', 12)).toContain('#6fb8ff')
+  expect(scene('aurora', true, 'idle', 19)).toContain('#ff9a4d')
+  expect(scene('aurora', true, 'idle', 23)).toContain('#3a2a9a')
+
+  for (const name of ['chrome', 'space'] as const) {
+    expect(scene(name, true, 'win', 12)).not.toMatch(/="[^"<>]*"[A-Za-z]/)
+  }
+})
+
+test('every soundscape is accepted by the app', async ($, on) => {
+  mock.clock(on, { now: 1000 })
+  const w = world(on)
+  await $.session.start(START)
+
+  for (const name of ['hum', 'rain', 'ocean', 'forest', 'cafe']) {
+    const before = w.themes.length
+    await $.command.run({ command: 'bar', args: `sound ${name}` } as any)
+    await $.turn.start({ text: 'go', turnId: name } as any)
+    const sent = JSON.stringify(w.themes[w.themes.length - 1])
+    expect(w.themes.length, name).toBeGreaterThan(before + 1)
+    expect(sent, name).toContain('"ambience"')
+    await $.turn.complete({ ...done, turnId: name })
+  }
+})
+
+test('a theme per project comes back; a daily look is chosen by the date', async ($, on) => {
+  mock.clock(on, { now: Date.parse('2026-03-04T10:00:00Z') })
+  const w = world(on)
+  await $.session.start(START)
+  await $.command.run({ command: 'bar', args: 'perproject on' } as any)
+  await $.command.run({ command: 'bar', args: 'colors neon' } as any)
+  expect(Object.entries(w.saved).some(([k, v]) => k.startsWith('theme:') && v === 'neon')).toBe(true)
+  w.saved.view = { perProject: true, colors: 'app' }
+  await $.session.start(START)
+  expect(JSON.stringify(w.themes[w.themes.length - 1])).toContain('"scene":"neon"')
+
+  w.saved.view = { daily: true, colors: 'app' }
+  await $.session.start({ ...START, cwd: '/work/other' })
+  const first = JSON.stringify(w.themes[w.themes.length - 1])
+  await $.session.start({ ...START, cwd: '/work/other' })
+  expect(JSON.stringify(w.themes[w.themes.length - 1])).toBe(first)
+  expect(first).toContain('"scene"')
+})

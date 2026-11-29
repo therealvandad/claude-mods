@@ -9,9 +9,18 @@ export const FEATURES: readonly Feature[] = [
   { id: 'briefing', label: 'Morning briefing' },
   { id: 'whiteboard', label: 'Let Claude draw on a whiteboard' },
   { id: 'summary', label: 'One-line summary above long replies (costs extra)' },
+  { id: 'warnings', label: 'Make warnings in replies stand out' },
+  { id: 'checklist', label: 'Failing tests as a checklist' },
+  { id: 'charts', label: 'Let Claude draw charts in a panel' },
+  { id: 'city', label: 'Code city' },
+  { id: 'collect', label: 'Collect links and commands' },
+  { id: 'todos', label: 'A to-do list Claude can read' },
+  { id: 'breaks', label: 'Reminder to stretch every 45 minutes' },
+  { id: 'garden', label: 'Task garden' },
 ]
 
-export const DEFAULT_OFF: readonly string[] = ['summary']
+export const DEFAULT_OFF: readonly string[] = ['summary', 'breaks']
+export const BREAK_EVERY_MS = 45 * 60_000
 export const LONG_REPLY = 1500
 
 export const baseName = (path: string): string => path.split(/[\\/]/).filter(Boolean).pop() ?? path
@@ -298,3 +307,202 @@ export const isTestCommand = (command: string): boolean =>
   /(^|&&|;|\|)\s*((npm|pnpm|yarn|bun)\s+(run\s+)?test|vitest|jest|pytest|python3?\s+-m\s+(pytest|unittest)|(go|cargo|swift|deno|dotnet)\s+test|make\s+(test|check))\b/.test(command)
 
 export const safeAsk = (text: string): string => (/(sk-|ghp_|passw|secret|token|api[_-]?key|\/Users\/|\/home\/|@\S+\.\w)/i.test(text) ? '' : oneLine(text, 90))
+
+// ------------------------------------------------------------------ warnings and failing tests
+
+const WARNS = /\b(warning|careful|caution|important)\s*:|can(no|')t be undone|can(no|')t undo|irreversible|will (permanently )?(delete|overwrite|remove|erase)|data loss|breaking change/i
+
+/** At most two sentences of a reply that a person should not skim past. */
+export const warningsIn = (text: string): string[] =>
+  text
+    .replace(/```[\s\S]*?(```|$)/g, ' ')
+    .replace(/^\s*>.*$/gm, ' ')
+    .split(/(?<=[.!?])\s+|\n+/)
+    .map(s => s.replace(/[*_`#]/g, '').trim())
+    .filter(s => WARNS.test(s))
+    .map(s => oneLine(s, 200))
+    .slice(0, 2)
+
+const FAILED = [
+  /^\s*(?:✗|✘|✕|×)\s+(.+?)(?:\s+\[[\d.]+ ?m?s\])?$/,
+  /^\s*\(fail\)\s+(.+?)(?:\s+\[[\d.]+ ?m?s\])?$/,
+  /^FAILED\s+(\S+::\S+)/,
+  /^\s*--- FAIL:\s+(\S+)/,
+  /^not ok \d+\s+-?\s*(.+)$/,
+  /^(?:FAIL|ERROR):\s+(\S+ \([^)]+\))/,
+]
+
+/** The names of the tests a run reported as failed, in the common runners' formats. */
+export const failingTests = (output: string): string[] => {
+  const found: string[] = []
+
+  for (const line of output.split('\n').slice(0, 2000)) {
+    const name = FAILED.map(re => re.exec(line)?.[1]).find(Boolean)
+
+    if (name !== undefined && !found.includes(name)) {
+      found.push(name.slice(0, 120))
+    }
+  }
+
+  return found.slice(0, 12)
+}
+
+// ------------------------------------------------------------------ charts
+
+export type Chart = { title: string; kind: 'bar' | 'line'; labels: string[]; values: number[] }
+
+export const CHART_SCHEMA = {
+  type: 'object',
+  properties: {
+    title: { type: 'string' },
+    kind: { type: 'string', enum: ['bar', 'line'] },
+    labels: { type: 'array', items: { type: 'string' } },
+    values: { type: 'array', items: { type: 'number' } },
+  },
+  required: ['title', 'labels', 'values'],
+} as const
+
+export const chartOf = (input: Record<string, unknown>): Chart | null => {
+  const labels = Array.isArray(input.labels) ? input.labels.map(l => oneLine(String(l).replace(/[\u0000-\u001f]/g, ' '), 14)) : []
+  const values = Array.isArray(input.values) ? input.values.map(Number) : []
+  const n = Math.min(labels.length, values.length, 20)
+
+  if (n === 0 || values.slice(0, n).some(v => !Number.isFinite(v) || v < 0)) {
+    return null
+  }
+
+  return { title: oneLine(String(input.title ?? 'Chart'), 60), kind: input.kind === 'line' ? 'line' : 'bar', labels: labels.slice(0, n), values: values.slice(0, n) }
+}
+
+const escText = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+
+export const chartSvg = (c: Chart): { source: string; width: number; height: number } => {
+  const width = Math.max(420, c.values.length * 56 + 40)
+  const height = 280
+  const top = Math.max(...c.values, 1)
+  const step = (width - 40) / c.values.length
+  const y = (v: number) => 230 - (v / top) * 160
+  const marks =
+    c.kind === 'line'
+      ? `<polyline points="${c.values.map((v, i) => `${(20 + step * i + step / 2).toFixed(1)},${y(v).toFixed(1)}`).join(' ')}" fill="none" stroke="#6ee7c8" stroke-width="3" stroke-linejoin="round"/>` +
+        c.values.map((v, i) => `<circle cx="${(20 + step * i + step / 2).toFixed(1)}" cy="${y(v).toFixed(1)}" r="4" fill="#ffffff"/>`).join('')
+      : c.values.map((v, i) => `<rect x="${(20 + step * i + step * 0.18).toFixed(1)}" y="${y(v).toFixed(1)}" width="${(step * 0.64).toFixed(1)}" height="${(230 - y(v)).toFixed(1)}" rx="6" fill="url(#bar)"/>`).join('')
+  const text = c.values
+    .map((v, i) => {
+      const x = (20 + step * i + step / 2).toFixed(1)
+
+      return `<text x="${x}" y="${(y(v) - 8).toFixed(1)}" text-anchor="middle" font-size="12" fill="#ffffff">${+v.toFixed(2)}</text><text x="${x}" y="252" text-anchor="middle" font-size="11" fill="#9aa4c8">${escText(c.labels[i] ?? '')}</text>`
+    })
+    .join('')
+
+  return {
+    source: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" font-family="-apple-system, sans-serif"><defs><linearGradient id="bar" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8b7cff"/><stop offset="1" stop-color="#14807a"/></linearGradient></defs><rect width="${width}" height="${height}" rx="16" fill="#101430"/><text x="20" y="32" font-size="17" font-weight="600" fill="#ffffff">${escText(c.title)}</text>${marks}${text}</svg>`,
+    width,
+    height,
+  }
+}
+
+// ------------------------------------------------------------------ code city
+
+export type Building = { floors: number; state: 'plain' | 'flag' | 'fire' }
+
+export const addBuilding = (city: readonly Building[], files: number, tests: 'passed' | 'failed' | 'none'): Building[] =>
+  [...city, { floors: Math.max(1, Math.min(8, files)), state: tests === 'passed' ? ('flag' as const) : tests === 'failed' ? ('fire' as const) : ('plain' as const) }].slice(-24)
+
+export const citySvg = (city: readonly Building[], isMoving: boolean): { source: string; width: number; height: number } => {
+  const width = 600
+  const height = 260
+  const each = (width - 20) / 24
+  const blocks = city
+    .map((b, i) => {
+      const w = each - 3
+      const h = 24 + b.floors * 20
+      const x = 10 + i * each
+      const top = 236 - h
+      const windows = Array.from({ length: b.floors }, (_, f) => `<rect class="w${(i + f) % 3}" x="${(x + 4).toFixed(1)}" y="${top + 8 + f * 20}" width="${(w - 8).toFixed(1)}" height="8" rx="1.5" fill="#ffd98a" fill-opacity="${(i + f) % 4 === 0 ? '0.25' : '0.85'}"/>`).join('')
+      const mark =
+        b.state === 'flag'
+          ? `<path d="M${(x + w / 2).toFixed(1)} ${top}v-16l12 5-12 5" stroke="#4ee59a" stroke-width="2" fill="#4ee59a"/>`
+          : b.state === 'fire'
+            ? `<path class="f" d="M${(x + 3).toFixed(1)} ${top}q4-22 ${(w / 2 - 3).toFixed(1)}-8q4-20 ${(w / 2 - 3).toFixed(1)}8Z" fill="#ff7a45"/>`
+            : ''
+
+      return `<rect x="${x.toFixed(1)}" y="${top}" width="${w.toFixed(1)}" height="${h}" rx="3" fill="${i % 2 === 0 ? '#27305e' : '#323a6e'}"/>${windows}${mark}`
+    })
+    .join('')
+  const motion = isMoving
+    ? '<style>.w0{animation:t 5s ease-in-out infinite}.w1{animation:t 7s ease-in-out infinite}.f{animation:t 0.9s ease-in-out infinite}@keyframes t{50%{opacity:0.35}}@media (prefers-reduced-motion:reduce){.w0,.w1,.f{animation:none}}</style>'
+    : ''
+  const stars = Array.from({ length: 26 }, (_, i) => `<circle cx="${(i * 97) % 590 + 5}" cy="${(i * 41) % 90 + 8}" r="1.1" fill="#ffffff" fill-opacity="0.6"/>`).join('')
+
+  return {
+    source: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">${motion}<rect width="${width}" height="${height}" rx="16" fill="#0b0f26"/>${stars}<circle cx="540" cy="40" r="16" fill="#e8ecff"/>${blocks}<rect x="0" y="236" width="${width}" height="24" fill="#151a3a"/></svg>`,
+    width,
+    height,
+  }
+}
+
+// ------------------------------------------------------------------ links, commands, to-dos
+
+const PRIVATE = /(sk-|ghp_|passw|secret|token|api[_-]?key|authorization|\/Users\/|\/home\/|:\/\/[^/\s]*:[^/\s]*@)/i
+
+export const linksIn = (text: string): string[] =>
+  (text.match(/https?:\/\/[^\s<>"'`)\]}]+/g) ?? []).map(u => u.replace(/[.,;:!?]+$/, '').slice(0, 200)).filter(u => !PRIVATE.test(u))
+
+/** Newest last, no repeats, bounded. Anything that looks private is left out. */
+export const keepUnique = (kept: readonly string[], more: readonly string[], max = 30): string[] =>
+  [...kept.filter(k => !more.includes(k)), ...more.filter(m => m !== '' && !PRIVATE.test(m))].slice(-max)
+
+export const keptCommand = (command: string): string => {
+  const text = command.trim()
+
+  return text.length > 160 || text.includes('\n') || PRIVATE.test(text) ? '' : text
+}
+
+export type Todo = { id: number; text: string; isDone: boolean }
+
+export const TODO_SCHEMA = {
+  type: 'object',
+  properties: {
+    action: { type: 'string', enum: ['list', 'add', 'done'] },
+    text: { type: 'string', description: 'For add: the item' },
+    id: { type: 'number', description: 'For done: the item number' },
+  },
+  required: ['action'],
+} as const
+
+export const addTodoItem = (list: readonly Todo[], text: string): Todo[] => {
+  const clean = oneLine(text.replace(/[\u0000-\u001f]/g, ' '), 140)
+
+  return clean === '' ? [...list] : [...list, { id: list.reduce((n, t) => Math.max(n, t.id), 0) + 1, text: clean, isDone: false }].slice(-40)
+}
+
+export const todoText = (list: readonly Todo[]): string =>
+  list.length === 0 ? 'The list is empty.' : list.map(t => `${t.id}. [${t.isDone ? 'done' : 'open'}] ${t.text}`).join('\n')
+
+// ------------------------------------------------------------------ the garden
+
+const PETALS = ['#ff7aa8', '#ffd166', '#9d8cff', '#6ee7c8', '#ff9a5c']
+
+/** One flower for each finished task, up to forty on screen. */
+export const gardenSvg = (count: number, isMoving: boolean): { source: string; width: number; height: number } => {
+  const flowers = Array.from({ length: Math.min(40, count) }, (_, i) => {
+    const x = 24 + (i % 20) * 29 + ((i * 7) % 11)
+    const base = i < 20 ? 196 : 224
+    const tall = 34 + ((i * 37) % 5) * 11
+    const top = base - tall
+    const color = PETALS[i % PETALS.length]
+    const petals = [0, 72, 144, 216, 288].map(a => `<ellipse cx="${x}" cy="${top - 7}" rx="4.5" ry="7" fill="${color}" transform="rotate(${a} ${x} ${top})"/>`).join('')
+
+    return `<g class="s${i % 3}"><path d="M${x} ${base}Q${x + 6} ${base - tall / 2} ${x} ${top}" stroke="#4f9a64" stroke-width="2.5" fill="none"/>${petals}<circle cx="${x}" cy="${top}" r="3.6" fill="#fff3c4"/></g>`
+  }).join('')
+  const motion = isMoving
+    ? '<style>.s0,.s1,.s2{transform-box:fill-box;transform-origin:bottom}.s0{animation:w 5s ease-in-out infinite}.s1{animation:w 6.5s ease-in-out infinite}.s2{animation:w 8s ease-in-out infinite}@keyframes w{50%{transform:rotate(3.5deg)}}@media (prefers-reduced-motion:reduce){.s0,.s1,.s2{animation:none}}</style>'
+    : ''
+
+  return {
+    source: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 250" width="620" height="250">${motion}<rect width="620" height="250" rx="16" fill="#102434"/><circle cx="566" cy="46" r="20" fill="#ffe7a8"/><path d="M0 190Q160 160 320 188T620 184V250H0Z" fill="#1e4434"/>${flowers}</svg>`,
+    width: 620,
+    height: 250,
+  }
+}

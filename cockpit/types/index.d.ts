@@ -81,7 +81,8 @@ declare module 'claude-code' {
   interface PluginState {
     cockpit: {
       panelQuery: string
-      mood: 'idle' | 'working' | 'passed' | 'failed'
+      mood: 'idle' | 'working' | 'passed' | 'failed' | 'done' | 'win'
+      hadFailure: boolean
       tab: string
       now: number
       sessionStart: number
@@ -110,7 +111,7 @@ declare module 'claude-code' {
       barConfig: Shaped<BarConfig>
       barLive: Shaped<BarLive>
       isTypingHidden: boolean
-      view: Shaped<{ look: 'plain' | 'rich'; clean: boolean; alert: boolean; chat: boolean; chatStyle: 'roomy' | 'clean'; rows: boolean; colors: 'app' | 'aurora' | 'midnightpro' | 'editorial' | 'obsidian' | 'abyss' | 'ember' | 'mine' | 'paper' | 'midnight' | 'contrast' | 'nord' | 'forest' | 'ocean' | 'rose' | 'mocha' | 'sunset' | 'lavender' | 'graphite' | 'mint' | 'berry' | 'sand' | 'solar'; size: 'small' | 'medium' | 'large'; glass: 'clear' | 'frosted' | 'solid'; corners: 'soft' | 'sharp'; living: boolean; sound: boolean; mineA: string; mineB: string }>
+      view: Shaped<{ look: 'plain' | 'rich'; clean: boolean; alert: boolean; chat: boolean; chatStyle: 'roomy' | 'clean'; rows: boolean; colors: 'app' | 'aurora' | 'midnightpro' | 'editorial' | 'obsidian' | 'abyss' | 'ember' | 'chrome' | 'space' | 'neon' | 'forestmist' | 'mine' | 'paper' | 'midnight' | 'contrast' | 'nord' | 'forest' | 'ocean' | 'rose' | 'mocha' | 'sunset' | 'lavender' | 'graphite' | 'mint' | 'berry' | 'sand' | 'solar'; size: 'small' | 'medium' | 'large'; glass: 'clear' | 'frosted' | 'solid'; corners: 'soft' | 'sharp'; living: boolean; sound: boolean; mineA: string; mineB: string; daytime: boolean; star: boolean; confetti: boolean; scape: 'hum' | 'rain' | 'ocean' | 'forest' | 'cafe'; perProject: boolean; daily: boolean }>
       myPrompts: Shaped<Record<string, number>>
       editMarks: Shaped<Record<string, 'untested' | 'tested' | 'failed'>>
       slow: Shaped<Record<string, number>>

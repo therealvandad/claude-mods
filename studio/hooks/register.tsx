@@ -2,15 +2,29 @@ import { atom, read, update } from 'claude-code'
 import type { ElementTable, Hook, Register } from 'claude-code'
 
 import {
+  addBuilding,
   addSite,
+  addTodoItem,
+  BREAK_EVERY_MS,
   baseName,
   boardAfter,
+  CHART_SCHEMA,
+  chartOf,
+  chartSvg,
+  citySvg,
   compare,
   dayOf,
   DEFAULT_OFF,
   drawingOf,
   drawingSvg,
+  failingTests,
   FEATURES,
+  gardenSvg,
+  keepUnique,
+  keptCommand,
+  linksIn,
+  TODO_SCHEMA,
+  todoText,
   isTestCommand,
   keyOf,
   LONG_REPLY,
@@ -21,22 +35,36 @@ import {
   tailOf,
   touchedBy,
   trailLine,
+  warningsIn,
   WHITEBOARD_SCHEMA,
 } from './pure'
-import type { Card, Compared, Drawing, Mood, Touched } from './pure'
+import type { Building, Card, Chart, Compared, Drawing, Mood, Todo, Touched } from './pure'
 
 type Dollar = Parameters<Hook<'session.start'>>[0]
-type Tab = 'board' | 'compare' | 'changed' | 'briefing'
+type Tab = 'board' | 'compare' | 'changed' | 'briefing' | 'failing' | 'city' | 'focus' | 'links' | 'commands' | 'todo' | 'garden'
+type Focus = { phase: 'off' | 'work' | 'break'; left: number }
 
 const PANE = 'studio'
 const BOARD_PANE = 'studio-whiteboard'
 const TOOL = 'mcp__studio__whiteboard'
+const CHART_TOOL = 'mcp__studio__chart'
+const TODO_TOOL = 'mcp__studio__todos'
+const CHART_PANE = 'studio-chart'
+const BREAK_MINUTES = 5
+const NO_CHART: Chart = { title: '', kind: 'bar', labels: [], values: [] }
 const EDITS = new Set(['Edit', 'Write', 'NotebookEdit'])
 const TABS = [
   ['board', 'Task board'],
   ['compare', 'Before and after'],
   ['changed', 'What changed'],
   ['briefing', 'Briefing'],
+  ['failing', 'Failing tests'],
+  ['city', 'City'],
+  ['focus', 'Focus'],
+  ['links', 'Links'],
+  ['commands', 'Commands'],
+  ['todo', 'To-do'],
+  ['garden', 'Garden'],
 ] as const
 const NO_DRAWING: Drawing = { title: '', nodes: [], edges: [], note: '' }
 
@@ -51,12 +79,24 @@ const files = atom({ plugin: 'studio', key: 'files' } as const, [] as string[], 
 const briefing = atom({ plugin: 'studio', key: 'briefing' } as const, [] as string[], { shape: 'briefing-1' })
 const drawing = atom({ plugin: 'studio', key: 'drawing' } as const, NO_DRAWING as Drawing, { shape: 'drawing-1' })
 const mood = atom({ plugin: 'studio', key: 'mood' } as const, 'asleep' as Mood)
+const failing = atom({ plugin: 'studio', key: 'failing' } as const, [] as { name: string; isFixed: boolean }[], { shape: 'failing-1' })
+const chart = atom({ plugin: 'studio', key: 'chart' } as const, NO_CHART as Chart, { shape: 'chart-1' })
+const city = atom({ plugin: 'studio', key: 'city' } as const, [] as Building[], { shape: 'city-1' })
+const focus = atom({ plugin: 'studio', key: 'focus' } as const, { phase: 'off', left: 0 } as Focus, { shape: 'focus-1' })
+const links = atom({ plugin: 'studio', key: 'links' } as const, [] as string[], { shape: 'links-1' })
+const runs = atom({ plugin: 'studio', key: 'runs' } as const, [] as string[], { shape: 'runs-1' })
+const todos = atom({ plugin: 'studio', key: 'todos' } as const, [] as Todo[], { shape: 'todos-1' })
+const flowers = atom({ plugin: 'studio', key: 'flowers' } as const, 0)
 const under = atom({ plugin: 'studio', key: 'under' } as const, [] as { tail: string; short: string; trail: string }[], { shape: 'under-1' })
 
 // This turn only; nothing redraws when these change.
 let project = 'all'
 let ask = ''
 let turnTouched: Touched = NOTHING
+let turnFiles = new Set<string>()
+let turnTests: 'passed' | 'failed' | 'none' = 'none'
+let focusTimer: { cancel: () => unknown } | undefined
+let breakTimer: { cancel: () => unknown } | undefined
 
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
 const isOn = async (d: Dollar, id: string) => !(await read(d, off)).includes(id)
@@ -67,16 +107,43 @@ const setMood = async (d: Dollar, next: Mood) => {
   }
 }
 
+/** The stretch reminder runs only while its switch is on. */
+const syncBreaks = async (d: Dollar) => {
+  breakTimer?.cancel()
+  breakTimer = undefined
+
+  if (!(await read(d, off)).includes('breaks')) {
+    breakTimer = d.clock.every(BREAK_EVERY_MS, () => d.ui.toast('Time to stretch and drink some water.'))
+  }
+}
+
 const toggle = async (d: Dollar, id: string) => {
   const list = await read(d, off)
   const next = list.includes(id) ? list.filter(x => x !== id) : [...list, id]
   await update(d, off, () => next)
   await d.store.set('off', next)
+
+  if (id === 'breaks') {
+    await syncBreaks(d)
+  }
+}
+
+const saveTodos = async (d: Dollar, list: Todo[]) => {
+  await update(d, todos, () => list)
+  await d.store.set(`todos:${project}`, list)
+}
+
+const registerTodos = async (d: Dollar) => {
+  await d.tool.register({
+    name: 'todos',
+    description: "The person's own to-do list for this folder. Use action list when they ask about their to-dos, add when they ask you to note something for later, done when an item is finished. It is theirs: do not add your own task steps to it.",
+    inputSchema: TODO_SCHEMA as unknown as Record<string, unknown>,
+  })
 }
 
 const applyPreset = async (d: Dollar, name: string) => {
   const next =
-    name === 'calm' ? [...new Set([...(await read(d, off)), 'pet', 'trail', 'briefing', 'summary'])] : name === 'careful' || name === 'everything' ? [...DEFAULT_OFF] : null
+    name === 'calm' ? [...new Set([...(await read(d, off)), 'pet', 'trail', 'briefing', 'summary', 'city', 'breaks', 'garden'])] : name === 'careful' || name === 'everything' ? [...DEFAULT_OFF] : null
 
   if (next !== null) {
     await update(d, off, () => next)
@@ -91,6 +158,45 @@ const openTab = async (d: Dollar, to: Tab) => {
 
 const fill = async (d: Dollar, text: string) => {
   await d.prompt.fill({ text, mode: 'insert' })
+}
+
+const stopFocus = async (d: Dollar) => {
+  focusTimer?.cancel()
+  focusTimer = undefined
+  await update(d, focus, () => ({ phase: 'off' as const, left: 0 }))
+}
+
+/** One minute of the focus timer: counts down, offers a break, then ends. */
+const tickFocus = async (d: Dollar) => {
+  const now = await read(d, focus)
+
+  if (now.phase === 'off') {
+    return
+  }
+
+  if (now.left > 1) {
+    await update(d, focus, () => ({ ...now, left: now.left - 1 }))
+  } else if (now.phase === 'work') {
+    await update(d, focus, () => ({ phase: 'break' as const, left: BREAK_MINUTES }))
+    d.ui.toast(`Time for a ${BREAK_MINUTES} minute break.`)
+  } else {
+    await stopFocus(d)
+    d.ui.toast('Break over. Back to it when you are ready.')
+  }
+}
+
+const startFocus = async (d: Dollar, minutes: number) => {
+  await stopFocus(d)
+  await update(d, focus, () => ({ phase: 'work' as const, left: minutes }))
+  focusTimer = d.clock.every(60_000, () => void tickFocus(d).catch(() => undefined))
+}
+
+const registerChart = async (d: Dollar) => {
+  await d.tool.register({
+    name: 'chart',
+    description: 'Show a bar or line chart in a panel the person can see, when numbers over time or across a few categories are clearer as a picture. Up to 20 values, none negative.',
+    inputSchema: CHART_SCHEMA as unknown as Record<string, unknown>,
+  })
 }
 
 const registerWhiteboard = async (d: Dollar) => {
@@ -191,6 +297,15 @@ export const register: Register = on => {
       ['changed', 'What this chat installed, deleted and contacted'],
       ['brief', 'Where this project was left'],
       ['whiteboard', "Claude's last diagram"],
+      ['chart', "Claude's last chart"],
+      ['pomodoro', 'Focus timer with a break: /pomodoro [minutes] or /pomodoro stop'],
+      ['failing', 'Failing tests as a checklist'],
+      ['city', 'Your code city'],
+      ['mytodo', 'Your to-do list, which Claude can read: /mytodo <item>'],
+      ['links', 'Links from this chat'],
+      ['ran', 'Commands that worked in this chat'],
+      ['garden', 'Your task garden'],
+      ['breaks', 'Switch the stretch reminder on or off'],
     ] as const) {
       await $.command.register({ name, description }).catch(() => undefined)
     }
@@ -200,6 +315,18 @@ export const register: Register = on => {
     const saved = await $.store.get('off').catch(() => undefined)
     await update($, off, () => (saved === undefined ? [...DEFAULT_OFF] : strings(saved)))
     await registerWhiteboard($).catch(() => undefined)
+    await registerChart($).catch(() => undefined)
+    await registerTodos($).catch(() => undefined)
+    const listed = (await $.store.get(`todos:${project}`).catch(() => undefined)) as Todo[] | undefined
+    await update($, todos, () => (Array.isArray(listed) ? listed.filter(t => typeof t?.text === 'string').slice(-40) : []))
+    const grown = await $.store.get(`flowers:${project}`).catch(() => undefined)
+    await update($, flowers, () => (typeof grown === 'number' ? grown : 0))
+    await syncBreaks($).catch(() => undefined)
+    const built = (await $.store.get(`city:${project}`).catch(() => undefined)) as Building[] | undefined
+    await update($, city, () => (Array.isArray(built) ? built.slice(-24) : []))
+    focusTimer?.cancel()
+    focusTimer = undefined
+    await update($, focus, () => ({ phase: 'off' as const, left: 0 }))
     await brief($).catch(() => undefined)
 
     return next(e)
@@ -216,6 +343,8 @@ export const register: Register = on => {
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) {
       turnTouched = NOTHING
+      turnFiles = new Set()
+      turnTests = 'none'
       await setMood($, 'watching')
     }
 
@@ -238,6 +367,39 @@ export const register: Register = on => {
     return { result: `Drawn on the whiteboard: ${next.nodes.length} boxes, ${next.edges.length} arrows.` }
   }).catch(() => ({ result: 'The whiteboard could not draw this. Explain in words instead.' }))
 
+  on('tool.call', { tool: TODO_TOOL }, async ($, e) => {
+    if (!(await isOn($, 'todos'))) {
+      return { result: 'The to-do list is switched off.' }
+    }
+    const input = e as unknown as { action?: unknown; text?: unknown; id?: unknown }
+    let list = await read($, todos)
+
+    if (input.action === 'add') {
+      list = addTodoItem(list, String(input.text ?? ''))
+      await saveTodos($, list)
+    } else if (input.action === 'done') {
+      list = list.map(t => (t.id === Number(input.id) ? { ...t, isDone: true } : t))
+      await saveTodos($, list)
+    }
+
+    return { result: todoText(list) }
+  }).catch(() => ({ result: 'The to-do list could not be read.' }))
+
+  on('tool.call', { tool: CHART_TOOL }, async ($, e) => {
+    if (!(await isOn($, 'charts'))) {
+      return { result: 'Charts are switched off. Give the numbers in words or a table.' }
+    }
+    const next = chartOf(e as unknown as Record<string, unknown>)
+
+    if (next === null) {
+      return { result: 'Nothing was drawn: give matching labels and non-negative values.' }
+    }
+    await update($, chart, () => next)
+    await $.ui.open({ id: CHART_PANE, title: 'Chart' })
+
+    return { result: `Chart shown with ${next.values.length} values.` }
+  }).catch(() => ({ result: 'The chart could not be drawn. Give the numbers as a table instead.' }))
+
   on('tool.call', async ($, e, next) => {
     const input = e as unknown as Record<string, unknown>
     const path = EDITS.has(e.tool) ? String(input.file_path ?? '') : ''
@@ -248,13 +410,25 @@ export const register: Register = on => {
     if (e.tool === 'Bash' || e.tool === 'PowerShell') {
       const command = String(input.command ?? '')
 
+      if (!isFailed && (await isOn($, 'collect'))) {
+        await update($, runs, list => keepUnique(list, [keptCommand(command)]))
+      }
+
       if (ran.deny === undefined) {
         turnTouched = touchedBy(turnTouched, command)
         const all = touchedBy(await read($, touched), command)
         await update($, touched, () => all)
 
         if (isTestCommand(command)) {
+          turnTests = isFailed ? 'failed' : 'passed'
           await setMood($, isFailed ? 'sad' : 'happy')
+          const names = failingTests(`${ran.text ?? ''}\n${typeof ran.result === 'string' ? ran.result : ''}`)
+
+          if (isFailed && names.length > 0) {
+            await update($, failing, () => names.map(name => ({ name, isFixed: false })))
+          } else if (!isFailed) {
+            await update($, failing, list => list.map(x => ({ ...x, isFixed: true })))
+          }
         }
       }
     }
@@ -263,6 +437,10 @@ export const register: Register = on => {
       turnTouched = addSite(turnTouched, String(input.url ?? ''))
       const all = addSite(await read($, touched), String(input.url ?? ''))
       await update($, touched, () => all)
+    }
+
+    if (path !== '' && !isFailed) {
+      turnFiles.add(path)
     }
 
     if (path !== '' && !isFailed && before !== null && before.length <= 200_000) {
@@ -301,12 +479,24 @@ export const register: Register = on => {
     if (e.reason !== 'answer') {
       return next(e)
     }
+
+    if (await isOn($, 'collect')) {
+      await update($, links, list => keepUnique(list, linksIn(e.answer)))
+    }
+    const count = (await read($, flowers)) + 1
+    await update($, flowers, () => count)
+    await $.store.set(`flowers:${project}`, count)
     const tail = tailOf(e.answer)
     const trail = (await isOn($, 'trail')) ? trailLine(turnTouched) : ''
     const short = e.answer.length >= LONG_REPLY && (await isOn($, 'summary')) ? await summarize($, e.answer).catch(() => '') : ''
 
     if (tail !== '' && (trail !== '' || short !== '')) {
       await update($, under, list => [...list, { tail, short, trail }].slice(-30))
+    }
+    if (turnFiles.size > 0) {
+      const built = addBuilding(await read($, city), turnFiles.size, turnTests)
+      await update($, city, () => built)
+      await $.store.set(`city:${project}`, built)
     }
     const changed = await read($, files)
 
@@ -320,35 +510,73 @@ export const register: Register = on => {
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
     const tail = tailOf(e.props.text)
     const found = tail === '' ? undefined : [...(await read($, under))].reverse().find(u => u.tail === tail)
+    const said = warningsIn(e.props.text)
+    const warnings = said.length > 0 && (await isOn($, 'warnings')) ? said : []
 
-    if (found === undefined) {
+    if (found === undefined && warnings.length === 0) {
       return next(e)
     }
     const { Box, Text } = $.ui.resolve(e)
 
     return (
       <Box flexDirection="column">
-        {found.short !== '' && <Text weight="semibold">In short: {found.short}</Text>}
+        {warnings.map(w => (
+          <Box borderStyle="round" borderColor="warning" paddingX="sm">
+            <Text color="warning" weight="semibold">{`⚠ ${w}`}</Text>
+          </Box>
+        ))}
+        {found !== undefined && found.short !== '' && <Text weight="semibold">In short: {found.short}</Text>}
         {await next(e)}
-        {found.trail !== '' && <Text dimColor>This turn {found.trail}</Text>}
+        {found !== undefined && found.trail !== '' && <Text dimColor>This turn {found.trail}</Text>}
       </Box>
     )
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    if (e.props.hasSurvey || e.surface !== 'desktop' || !(await isOn($, 'pet'))) {
+    if (e.props.hasSurvey || e.surface !== 'desktop') {
+      return next(e)
+    }
+    const hasPet = await isOn($, 'pet')
+    const timer = await read($, focus)
+
+    if (!hasPet && timer.phase === 'off') {
       return next(e)
     }
     const { Box, Text, Svg } = $.ui.resolve(e)
     const now = await read($, mood)
+    const clockText = timer.phase === 'off' ? '' : `${timer.phase === 'work' ? 'Focus' : 'Break'}: ${timer.left} min left`
 
     return (
       <Box flexDirection="column">
         {await next(e)}
         <Box gap="sm" alignItems="center">
-          <Svg source={petSvg(now, true)} alt={SAYS[now]} width={66} height={52} isInteractive />
-          <Text dimColor>{SAYS[now]}</Text>
+          {hasPet && <Svg source={petSvg(now, true)} alt={SAYS[now]} width={66} height={52} isInteractive />}
+          {hasPet && <Text dimColor>{SAYS[now]}</Text>}
+          {clockText !== '' && <Text weight="semibold">{clockText}</Text>}
         </Box>
+      </Box>
+    )
+  })
+
+  on('ui.render', { component: 'Pane', requestId: CHART_PANE }, async ($, e) => {
+    const ui = $.ui.resolve(e)
+    const { Box, Text } = ui
+    const c = await read($, chart)
+    const Svg = e.surface === 'desktop' ? (ui as ElementTable<'desktop'>).Svg : undefined
+
+    if (c.values.length === 0) {
+      return (
+        <Box padding="sm">
+          <Text dimColor>No chart yet. Ask Claude to show one.</Text>
+        </Box>
+      )
+    }
+    const picture = chartSvg(c)
+    const words = c.labels.map((l, i) => `${l} ${c.values[i]}`).join(', ')
+
+    return (
+      <Box flexDirection="column" padding="sm">
+        {Svg !== undefined ? <Svg source={picture.source} alt={`${c.title}: ${words}`} width={picture.width} height={picture.height} /> : <Text>{`${c.title}: ${words}`}</Text>}
       </Box>
     )
   })
@@ -467,6 +695,92 @@ export const register: Register = on => {
           <Text dimColor>Read from commands as written, so something done inside a script is not seen.</Text>
         </Box>
       )
+    } else if (active === 'failing') {
+      const list = await read($, failing)
+
+      body = (
+        <Box flexDirection="column" gap="sm">
+          {list.length === 0 && <Text dimColor>When a test run fails, each failing test is listed here.</Text>}
+          {list.length > 0 && <Text weight="bold">{`${list.filter(x => x.isFixed).length} of ${list.length} fixed`}</Text>}
+          {list.map((x, i) => (
+            <Box justifyContent="space-between" gap="sm">
+              <Text color={x.isFixed ? 'success' : 'error'}>{`${x.isFixed ? '✓' : '✗'} ${x.name}`}</Text>
+              {!x.isFixed && <Button key={`fix-${i}`} label="Fix this one" onPress={() => fill($, `Fix this failing test and run it again: ${x.name}`)} />}
+            </Box>
+          ))}
+        </Box>
+      )
+    } else if (active === 'city') {
+      const built = await read($, city)
+      const picture = citySvg(built, true)
+      const ui = $.ui.resolve(e)
+      const Svg = e.surface === 'desktop' ? (ui as ElementTable<'desktop'>).Svg : undefined
+      const words = `${built.length} building${built.length === 1 ? '' : 's'}: ${built.filter(b => b.state === 'flag').length} with passing tests, ${built.filter(b => b.state === 'fire').length} on fire`
+
+      body = (
+        <Box flexDirection="column" gap="sm">
+          {Svg !== undefined && <Svg source={picture.source} alt={words} width={picture.width} height={picture.height} isInteractive />}
+          <Text>{words}</Text>
+          <Text dimColor>Each task that edits files adds a building. Passing tests raise a flag; failing ones start a fire.</Text>
+        </Box>
+      )
+    } else if (active === 'focus') {
+      const timer = await read($, focus)
+
+      body = (
+        <Box flexDirection="column" alignItems="flex-start" gap="sm">
+          <Text size="heading" weight="bold">
+            {timer.phase === 'off' ? 'Ready' : `${timer.phase === 'work' ? 'Focus' : 'Break'}: ${timer.left} min`}
+          </Text>
+          <Box gap="sm">
+            <Button key="focus-25" variant="primary" label="Focus 25 min" onPress={() => startFocus($, 25)} />
+            <Button key="focus-50" label="Focus 50 min" onPress={() => startFocus($, 50)} />
+            {timer.phase !== 'off' && <Button key="focus-stop" label="Stop" onPress={() => stopFocus($)} />}
+          </Box>
+          <Text dimColor>A break is offered when the time is up. The timer ends when this chat closes.</Text>
+        </Box>
+      )
+    } else if (active === 'links' || active === 'commands') {
+      const list = [...(active === 'links' ? await read($, links) : await read($, runs))].reverse()
+
+      body = (
+        <Box flexDirection="column" alignItems="flex-start" gap="sm">
+          {list.length === 0 && <Text dimColor>{active === 'links' ? "Links from Claude's replies collect here." : 'Commands that worked collect here.'}</Text>}
+          {list.map((x, i) => (
+            <Button key={`kept-${i}`} label={x} onPress={() => fill($, active === 'links' ? x : `Run \`${x}\` and tell me the result.`)} />
+          ))}
+        </Box>
+      )
+    } else if (active === 'todo') {
+      const list = await read($, todos)
+
+      body = (
+        <Box flexDirection="column" gap="sm">
+          <Text dimColor>Add with /mytodo followed by the item, or ask Claude to note something. Claude can read this list.</Text>
+          {list.map(t => (
+            <Box justifyContent="space-between" gap="sm">
+              <Text dimColor={t.isDone}>{`${t.isDone ? '✓' : '○'} ${t.text}`}</Text>
+              <Box gap="sm">
+                <Button key={`tick-${t.id}`} label={t.isDone ? 'Reopen' : 'Done'} onPress={async () => saveTodos($, (await read($, todos)).map(x => (x.id === t.id ? { ...x, isDone: !x.isDone } : x)))} />
+                <Button key={`remove-${t.id}`} dimColor label="Remove" onPress={async () => saveTodos($, (await read($, todos)).filter(x => x.id !== t.id))} />
+              </Box>
+            </Box>
+          ))}
+        </Box>
+      )
+    } else if (active === 'garden') {
+      const count = await read($, flowers)
+      const picture = gardenSvg(count, true)
+      const ui = $.ui.resolve(e)
+      const Svg = e.surface === 'desktop' ? (ui as ElementTable<'desktop'>).Svg : undefined
+      const words = `${count} finished task${count === 1 ? '' : 's'} in this project`
+
+      body = (
+        <Box flexDirection="column" gap="sm">
+          {Svg !== undefined && <Svg source={picture.source} alt={`A garden: ${words}`} width={picture.width} height={picture.height} isInteractive />}
+          <Text>{words}</Text>
+        </Box>
+      )
     } else {
       const lines = await read($, briefing)
 
@@ -521,6 +835,79 @@ export const register: Register = on => {
     await openTab($, 'briefing')
 
     return { text: 'Briefing opened.' }
+  })
+
+  on('command.run', { command: 'chart' }, async $ => {
+    await $.ui.open({ id: CHART_PANE, title: 'Chart' })
+
+    return { text: 'Chart opened.' }
+  })
+
+  on('command.run', { command: 'pomodoro' }, async ($, e) => {
+    const arg = e.args.trim().toLowerCase()
+
+    if (arg === 'stop') {
+      await stopFocus($)
+
+      return { text: 'Focus timer stopped.' }
+    }
+    const minutes = Math.round(Number(arg === '' ? 25 : arg))
+
+    if (!Number.isFinite(minutes) || minutes < 1 || minutes > 180) {
+      return { text: 'Usage: /pomodoro [1-180 minutes] or /pomodoro stop' }
+    }
+    await startFocus($, minutes)
+
+    return { text: `Focus for ${minutes} minutes. A break follows.` }
+  })
+
+  on('command.run', { command: 'failing' }, async $ => {
+    await openTab($, 'failing')
+
+    return { text: 'Failing tests opened.' }
+  })
+
+  on('command.run', { command: 'city' }, async $ => {
+    await openTab($, 'city')
+
+    return { text: 'City opened.' }
+  })
+
+  on('command.run', { command: 'mytodo' }, async ($, e) => {
+    const text = e.args.trim()
+
+    if (text === '') {
+      await openTab($, 'todo')
+
+      return { text: 'Your to-do list is open.' }
+    }
+    await saveTodos($, addTodoItem(await read($, todos), text))
+
+    return { text: 'Added to your to-do list.' }
+  })
+
+  on('command.run', { command: 'links' }, async $ => {
+    await openTab($, 'links')
+
+    return { text: 'Links opened.' }
+  })
+
+  on('command.run', { command: 'ran' }, async $ => {
+    await openTab($, 'commands')
+
+    return { text: 'Commands opened.' }
+  })
+
+  on('command.run', { command: 'garden' }, async $ => {
+    await openTab($, 'garden')
+
+    return { text: 'Garden opened.' }
+  })
+
+  on('command.run', { command: 'breaks' }, async $ => {
+    await toggle($, 'breaks')
+
+    return { text: (await isOn($, 'breaks')) ? 'A stretch reminder every 45 minutes, while this chat is open.' : 'Stretch reminder off.' }
   })
 
   on('command.run', { command: 'whiteboard' }, async $ => {

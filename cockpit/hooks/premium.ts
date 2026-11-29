@@ -5,8 +5,8 @@ import type { ThemeSetArgs, ThemeStyle } from 'claude-code'
 
 import { makeColors } from './make-colors'
 
-export type PremiumName = 'aurora' | 'midnightpro' | 'editorial' | 'obsidian' | 'abyss' | 'ember' | 'mine'
-export type Mood = 'idle' | 'working' | 'passed' | 'failed'
+export type PremiumName = 'aurora' | 'midnightpro' | 'editorial' | 'obsidian' | 'abyss' | 'ember' | 'chrome' | 'space' | 'neon' | 'forestmist' | 'mine'
+export type Mood = 'idle' | 'working' | 'passed' | 'failed' | 'done' | 'win'
 export type LookOptions = { size: 'small' | 'medium' | 'large'; glass: 'clear' | 'frosted' | 'solid'; corners: 'soft' | 'sharp' }
 
 export const DEFAULT_OPTIONS: LookOptions = { size: 'medium', glass: 'frosted', corners: 'soft' }
@@ -124,6 +124,65 @@ export const LOOKS = {
       STARS + blob('a', 800, 1060, 760, 330, 'g1') + blob('b', 250, 900, 620, 300, 'g2') + blob('c', 1350, 150, 640, 330, 'g3'),
     motion: drift([['a', 46, 120, -40], ['b', 54, 170, 30], ['c', 62, -180, 60]]),
   },
+  chrome: {
+    label: 'Liquid Chrome', mode: 'dark', page: '#0d0f13', surfaces: ['#14171d', '#1a1e26', '#232833'], text: ['#f4f6fa', '#cdd3de', '#aab2c0'],
+    accent: '#b9d4ff', heading: '#ffffff', font: 'sans',
+    user: { text: '#10131a', bg: '#cfd6e2', border: '#ffffff88', stops: ['#f3f6fb', '#aeb9cc'] },
+    reply: { text: '#eef1f7', bg: '#171b23f0', border: '#d7e2f566', stops: ['#262c37f0', '#12151bf0'] },
+    tool: { text: '#dfe5f0', bg: '#1a1e27f0', border: '#c6d4ee55' },
+    bar: ['#8fa8c8', '#ffffff'],
+    art: `<defs>${glow('g1', '#e8f0ff', 0.42)}${glow('g2', '#7f93b8', 0.55)}${glow('g3', '#b7a8d8', 0.38)}${glow('g4', '#9fd8e0', 0.3)}<linearGradient id="s" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffffff" stop-opacity="0"/><stop offset="0.5" stop-color="#ffffff" stop-opacity="0.22"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></linearGradient></defs>` +
+      blob('a', 340, 220, 560, 190, 'g1') + blob('b', 1180, 360, 680, 260, 'g2') + blob('c', 620, 820, 620, 230, 'g3') + blob('d', 1380, 840, 420, 220, 'g4') +
+      '<g class="e"><path d="M-200 420C200 300 420 520 820 400S1420 240 1800 380L1800 440C1420 320 1220 520 820 470S200 380 -200 500Z" fill="url(#s)"/></g>',
+    motion: drift([['a', 30, 240, 90], ['b', 38, -260, -70], ['c', 44, 220, -110], ['d', 50, -200, -140], ['e', 26, 60, 120]]),
+  },
+  space: {
+    label: 'Deep Space', mode: 'dark', page: '#05060f', surfaces: ['#0c0e1c', '#121527', '#1a1e35'], text: ['#f0f2ff', '#c8cdec', '#a5abd0'],
+    accent: '#9db4ff', heading: '#ffe3b0', font: 'sans',
+    user: { text: '#ffffff', bg: '#3a3f8f', border: '#c8d0ff33', stops: ['#4047a0', '#6b3a86'] },
+    reply: { text: '#eceefc', bg: '#10132aee', border: '#9db4ff40' },
+    tool: { text: '#d8ddf8', bg: '#121530ee', border: '#ffd59a4d' },
+    bar: ['#9db4ff', '#ffd59a'],
+    art: `<defs>${glow('g1', '#4a3ab8', 0.45)}${glow('g2', '#1f6f9c', 0.35)}<radialGradient id="planet" cx="0.35" cy="0.3" r="0.8"><stop offset="0" stop-color="#ffd9a0"/><stop offset="0.5" stop-color="#c06a58"/><stop offset="1" stop-color="#2a1230"/></radialGradient></defs>` +
+      blob('a', 380, 260, 640, 300, 'g1') + blob('b', 1100, 780, 700, 300, 'g2') +
+      `<g class="s">${Array.from({ length: 90 }, (_, i) => `<circle cx="${(i * 607) % 1590 + 5}" cy="${(i * 353) % 990 + 5}" r="${(0.8 + (i % 4) * 0.45).toFixed(2)}" fill="#ffffff" fill-opacity="${(0.25 + (i % 5) * 0.14).toFixed(2)}"/>`).join('')}</g>` +
+      '<g class="p"><ellipse cx="1330" cy="760" rx="250" ry="52" fill="none" stroke="#ffd9a0" stroke-opacity="0.35" stroke-width="10" transform="rotate(-16 1330 760)"/><circle cx="1330" cy="760" r="130" fill="url(#planet)"/><path d="M1090 829A250 52 -16 0 0 1570 691" fill="none" stroke="#ffd9a0" stroke-opacity="0.5" stroke-width="10"/></g>',
+    motion: drift([['a', 70, 180, 60], ['b', 84, -160, -50], ['s', 140, -60, 26], ['p', 96, -90, -40]]),
+  },
+  neon: {
+    label: 'Neon City', mode: 'dark', page: '#0b0718', surfaces: ['#140d27', '#1b1233', '#241942'], text: ['#f7efff', '#d6c6f0', '#b3a1d4'],
+    accent: '#ff4fd8', heading: '#7ff6ff', font: 'sans',
+    user: { text: '#ffffff', bg: '#8a1f86', border: '#ff9aeb55', stops: ['#8f1f7c', '#3b2aa8'] },
+    reply: { text: '#f1e9ff', bg: '#170f2cee', border: '#7ff6ff40' },
+    tool: { text: '#dffbff', bg: '#160f2aee', border: '#ff4fd866' },
+    bar: ['#ff4fd8', '#4ff0ff'],
+    art: `<defs>${glow('g1', '#ff2fc8', 0.5)}${glow('g2', '#28d8ff', 0.4)}</defs>` + blob('a', 500, 640, 760, 220, 'g1') + blob('b', 1200, 560, 640, 220, 'g2') +
+      Array.from({ length: 30 }, (_, i) => {
+        const x = i * 56 - 20
+        const h = 120 + ((i * 83) % 7) * 38
+        const lit = Array.from({ length: 4 }, (_, k) => `<rect x="${x + 10 + ((k * 13) % 24)}" y="${1000 - h + 18 + k * 34}" width="7" height="10" fill="${(i + k) % 3 === 0 ? '#ff4fd8' : '#4ff0ff'}" fill-opacity="0.55"/>`).join('')
+
+        return `<rect x="${x}" y="${1000 - h}" width="48" height="${h}" fill="#0d0920"/>${lit}`
+      }).join(''),
+    motion: drift([['a', 36, 180, -30], ['b', 44, -200, 40]]),
+  },
+  forestmist: {
+    label: 'Forest Mist', mode: 'dark', page: '#0c1612', surfaces: ['#12201a', '#172a22', '#1e342b'], text: ['#eef6ef', '#c6d8cb', '#a3b9ab'],
+    accent: '#8fd6a6', heading: '#d9f2c8', font: 'serif',
+    user: { text: '#ffffff', bg: '#2f6247', border: '#bfe8cc33', stops: ['#33664a', '#1f4a4f'] },
+    reply: { text: '#e9f2ea', bg: '#12211aee', border: '#a9d8b63d' },
+    tool: { text: '#d6e8da', bg: '#14241dee', border: '#a9d8b633' },
+    bar: ['#5fae7d', '#d9f2a8'],
+    art: `<defs>${glow('g1', '#7fb89a', 0.34)}${glow('g2', '#d6e6c8', 0.2)}</defs>` + blob('a', 700, 180, 760, 220, 'g2') +
+      Array.from({ length: 34 }, (_, i) => {
+        const x = i * 50 - 30
+        const h = 170 + ((i * 59) % 9) * 30
+
+        return `<path d="M${x} 1000L${x + 34} ${1000 - h}L${x + 68} 1000Z" fill="${i % 2 === 0 ? '#0f2019' : '#132a20'}"/>`
+      }).join('') +
+      blob('b', 400, 760, 700, 120, 'g1') + blob('c', 1250, 860, 720, 130, 'g1'),
+    motion: drift([['a', 80, 160, 30], ['b', 52, 260, 0], ['c', 64, -280, 0]]),
+  },
 } as unknown as Record<PremiumName, Look>
 
 const mix = (a: string, b: string, t: number): Hex => {
@@ -162,16 +221,36 @@ export const setMine = (first: string, second: string) => {
   LOOKS.mine = buildMine(first, second)
 }
 
-const MOODS: Record<Exclude<Mood, 'idle'>, { color: string; strength: number; pulse: number }> = {
+const MOODS: Record<'working' | 'passed' | 'failed', { color: string; strength: number; pulse: number }> = {
   working: { color: '#7fd8ff', strength: 0.34, pulse: 3.2 },
   passed: { color: '#4ee59a', strength: 0.5, pulse: 4.5 },
   failed: { color: '#ff6f61', strength: 0.48, pulse: 4.5 },
 }
 
 /** The extra light for what Claude is doing: a wide soft glow from the top that breathes. */
+const STAR =
+  '<defs><linearGradient id="tail" x1="1" y1="0" x2="0" y2="0"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></linearGradient></defs>' +
+  '<style>.sh{animation:sh 1.8s ease-in 0.2s both}@keyframes sh{0%{transform:translate(0px,0px);opacity:0}12%{opacity:1}100%{transform:translate(900px,360px);opacity:0}}</style>' +
+  '<g class="sh" opacity="0"><path d="M120 80L380 184" stroke="url(#tail)" stroke-width="5" stroke-linecap="round" transform="rotate(0 250 132)"/><circle cx="382" cy="185" r="6" fill="#ffffff"/></g>'
+
+const CONFETTI_COLORS = ['#ff6ad5', '#4ad9ff', '#ffd166', '#4ee59a', '#b794ff']
+const CONFETTI =
+  `<style>.cf{animation:cf 4s cubic-bezier(0.25,0.4,0.6,1) both}@keyframes cf{from{transform:translateY(-240px)}to{transform:translateY(1120px);opacity:0.2}}</style>` +
+  Array.from({ length: 60 }, (_, i) =>
+    `<g class="cf" style="animation-delay:${((i % 12) * 0.09).toFixed(2)}s"><rect x="${(i * 277) % 1580 + 8}" y="${(i * 97) % 430}" width="18" height="32" rx="3" fill="${CONFETTI_COLORS[i % 5]}" transform="rotate(${(i * 47) % 180} ${(i * 277) % 1580 + 17} ${(i * 97) % 430 + 16})"/></g>`,
+  ).join('')
+
 const moodLayer = (mood: Mood, isMoving: boolean): string => {
   if (mood === 'idle') {
     return ''
+  }
+
+  if (mood === 'done') {
+    return isMoving ? STAR : ''
+  }
+
+  if (mood === 'win') {
+    return moodLayer('passed', isMoving) + (isMoving ? CONFETTI : '')
   }
   const m = MOODS[mood]
 
@@ -182,16 +261,26 @@ const moodLayer = (mood: Mood, isMoving: boolean): string => {
   )
 }
 
+/** A soft wash for the hour: dawn pink, day blue, dusk amber, night indigo. */
+export const hourTint = (hour: number | null): string => {
+  if (hour === null) {
+    return ''
+  }
+  const [color, strength] = hour >= 5 && hour < 9 ? ['#ff9ab0', 0.34] : hour >= 9 && hour < 17 ? ['#6fb8ff', 0.24] : hour >= 17 && hour < 21 ? ['#ff9a4d', 0.34] : ['#3a2a9a', 0.36]
+
+  return `<defs>${glow('hour', String(color), Number(strength))}</defs><ellipse cx="800" cy="1000" rx="1200" ry="720" fill="url(#hour)"/>`
+}
+
 export const PREMIUM_NAMES = Object.keys(LOOKS) as PremiumName[]
 
 export const isPremium = (name: string): name is PremiumName => (PREMIUM_NAMES as string[]).includes(name)
 
 /** The backdrop drawing. Still: the same picture with nothing moving. */
-export const scene = (name: PremiumName, isMoving: boolean, mood: Mood = 'idle'): string => {
+export const scene = (name: PremiumName, isMoving: boolean, mood: Mood = 'idle', hour: number | null = null): string => {
   const look = LOOKS[name]
   const style = isMoving ? `<style>${look.motion}@media (prefers-reduced-motion:reduce){*{animation:none}}</style>` : ''
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice">${style}<rect width="1600" height="1000" fill="${look.page}"/>${look.art}${moodLayer(mood, isMoving)}</svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice">${style}<rect width="1600" height="1000" fill="${look.page}"/>${look.art}${hourTint(hour)}${moodLayer(mood, isMoving)}</svg>`
 }
 
 export const premiumColors = (name: PremiumName) => {
