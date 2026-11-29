@@ -27,6 +27,7 @@ export const ENTRIES: readonly Entry[] = [
   entry('Your work', 'What was installed or deleted', 'changed', 'safety websites network'),
   entry('Your work', 'Today', 'today', 'summary day handoff'),
   entry('Your work', 'Briefing', 'brief', 'yesterday where left'),
+  entry('Your work', "What's new", 'whatsnew', 'release notes changelog commits'),
   entry('Lists', 'To-do', 'mytodo', 'tasks list remember'),
   entry('Lists', 'Notes', 'mynotes', 'saved replies'),
   entry('Lists', 'Loose ends', 'loose', 'unverified later'),

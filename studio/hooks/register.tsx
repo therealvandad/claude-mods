@@ -40,6 +40,9 @@ import {
 } from './pure'
 import { available, groupsOf, matching, mostUsed, usesOf } from './launch'
 import type { Entry } from './launch'
+import { folderName, groupNews, LAST, MOST_COMMITS, newsText, NO_NEWS, splitArgs, wantedOf, withProject } from './notes'
+import type { News } from './notes'
+import { bannerSvg, barSvg, colorOf, DAYS_SHOWN, perDay, STAT_COLORS } from './look'
 import type { Building, Card, Chart, Compared, Drawing, Mood, Todo, Touched } from './pure'
 
 type Dollar = Parameters<Hook<'session.start'>>[0]
@@ -53,6 +56,7 @@ const CHART_TOOL = 'mcp__studio__chart'
 const TODO_TOOL = 'mcp__studio__todos'
 const CHART_PANE = 'studio-chart'
 const GO_PANE = 'studio-go'
+const NEWS_PANE = 'studio-news'
 const BREAK_MINUTES = 5
 const NO_CHART: Chart = { title: '', kind: 'bar', labels: [], values: [] }
 const EDITS = new Set(['Edit', 'Write', 'NotebookEdit'])
@@ -93,10 +97,13 @@ const flowers = atom({ plugin: 'studio', key: 'flowers' } as const, 0)
 const goQuery = atom({ plugin: 'studio', key: 'goQuery' } as const, '')
 const goUses = atom({ plugin: 'studio', key: 'goUses' } as const, {} as Record<string, number>, { shape: 'uses-1' })
 const goNames = atom({ plugin: 'studio', key: 'goNames' } as const, [] as string[], { shape: 'names-1' })
+const news = atom({ plugin: 'studio', key: 'news' } as const, NO_NEWS as News, { shape: 'news-2' })
+const projects = atom({ plugin: 'studio', key: 'projects' } as const, [] as string[], { shape: 'projects-1' })
 const under = atom({ plugin: 'studio', key: 'under' } as const, [] as { tail: string; short: string; trail: string }[], { shape: 'under-1' })
 
 // This turn only; nothing redraws when these change.
 let project = 'all'
+let here = ''
 let ask = ''
 let turnTouched: Touched = NOTHING
 let turnFiles = new Set<string>()
@@ -166,6 +173,74 @@ const launch = async (d: Dollar, entry: Entry) => {
     .catch(() => d.prompt.fill({ text: `/${entry.command} ${entry.args}`.trim(), mode: 'replace' }))
 }
 
+const gitLines = async (d: Dollar, argv: readonly string[], folder: string): Promise<string[] | null> => {
+  const out = await d.process
+    .run(['git', '--no-optional-locks', ...argv], { timeoutMs: 5000, ...(folder === '' ? {} : { cwd: folder }) })
+    .catch(() => null)
+
+  return out === null || out.exitCode !== 0 ? null : out.stdout.split('\n').filter(Boolean)
+}
+
+/** Commit subjects: since the last tag when there is one, else the latest ones, or as asked. */
+const readNews = async (d: Dollar, args: string, folder: string): Promise<News> => {
+  const wanted = wantedOf(args)
+  const tag = wanted.kind === 'auto' ? (await gitLines(d, ['describe', '--tags', '--abbrev=0'], folder))?.[0] : undefined
+  const range =
+    wanted.kind === 'days'
+      ? [`--since=${wanted.n}.days`, `-n${MOST_COMMITS}`]
+      : wanted.kind === 'count'
+        ? [`-n${wanted.n}`]
+        : tag === undefined
+          ? [`-n${LAST}`]
+          : [`-n${MOST_COMMITS}`, `${tag}..HEAD`]
+  const subjects = await gitLines(d, ['log', '--no-merges', '--format=%s', ...range, '--'], folder)
+
+  if (subjects === null) {
+    const where = folder === '' ? "this chat's folder" : folderName(folder)
+
+    return { scope: '', subjects: [], problem: `No git history could be read in ${where}.`, folder, asked: args, days: [] }
+  }
+  const count = `${subjects.length} commit${subjects.length === 1 ? '' : 's'}`
+  const scope =
+    wanted.kind === 'days' ? `${count} in the last ${wanted.n} day${wanted.n === 1 ? '' : 's'}` : tag !== undefined ? `${count} since ${tag}` : `Latest ${count}`
+
+  const dates = (await gitLines(d, ['log', '--no-merges', '--format=%cs', `--since=${DAYS_SHOWN}.days`, '-n500', '--'], folder)) ?? []
+
+  return { scope, subjects, problem: '', folder, asked: args, days: perDay(dates, await d.clock.now()) }
+}
+
+const rememberProject = async (d: Dollar, path: string) => {
+  if (path === '') {
+    return
+  }
+  const next = withProject(strings(await d.store.get('projects').catch(() => undefined)), path)
+  await update(d, projects, () => next)
+  await d.store.set('projects', next)
+}
+
+/** The folder asked for; else this chat's; and when that has no git, the project used last. */
+const loadNews = async (d: Dollar, args: string, asked: string) => {
+  const home = asked.startsWith('~') ? ((await d.env.get('HOME').catch(() => undefined)) ?? '~') : ''
+  const folder = asked.startsWith('~') ? asked.replace('~', home) : asked
+  const known = strings(await d.store.get('projects').catch(() => undefined))
+  await update(d, projects, () => known)
+  let found = await readNews(d, args, folder)
+
+  if (found.problem === '') {
+    await rememberProject(d, folder === '' ? here : folder)
+  } else if (folder === '' && known[0] !== undefined) {
+    const last = await readNews(d, args, known[0])
+
+    if (last.problem === '') {
+      found = last
+    }
+  }
+  const shown = found.problem === '' && found.folder !== '' ? { ...found, scope: `${folderName(found.folder)} · ${found.scope}` } : found
+  await update(d, news, () => shown)
+
+  return shown
+}
+
 const registerTodos = async (d: Dollar) => {
   await d.tool.register({
     name: 'todos',
@@ -176,7 +251,7 @@ const registerTodos = async (d: Dollar) => {
 
 const applyPreset = async (d: Dollar, name: string) => {
   const next =
-    name === 'calm' ? [...new Set([...(await read(d, off)), 'pet', 'trail', 'briefing', 'summary', 'city', 'breaks', 'garden'])] : name === 'careful' || name === 'everything' ? [...DEFAULT_OFF] : null
+    name === 'calm' ? [...new Set([...(await read(d, off)), 'pet', 'trail', 'briefing', 'summary', 'city', 'breaks', 'garden', 'banners'])] : name === 'careful' || name === 'everything' ? [...DEFAULT_OFF] : null
 
   if (next !== null) {
     await update(d, off, () => next)
@@ -340,10 +415,17 @@ export const register: Register = on => {
       ['garden', 'Your task garden'],
       ['breaks', 'Switch the stretch reminder on or off'],
       ['go', 'Launcher: every tool in one searchable panel'],
+      ['whatsnew', "What's new, from your commits: /whatsnew [folder] [7d | 30]"],
     ] as const) {
       await $.command.register({ name, description }).catch(() => undefined)
     }
     project = keyOf(e.cwd)
+    here = e.cwd
+
+    // a folder with git is kept, so /whatsnew has somewhere to look from a chat that has none
+    if ((await gitLines($, ['rev-parse', '--is-inside-work-tree'], ''))?.[0] === 'true') {
+      await rememberProject($, e.cwd).catch(() => undefined)
+    }
     ask = ''
     turnTouched = NOTHING
     const saved = await $.store.get('off').catch(() => undefined)
@@ -952,17 +1034,33 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'Pane', requestId: GO_PANE }, async ($, e) => {
-    const { Box, Text, Button, Input } = $.ui.resolve(e) as ElementTable<'desktop'>
+    const { Box, Text, Button, Input, Svg } = $.ui.resolve(e) as ElementTable<'desktop'>
     const query = await read($, goQuery)
     const here = available(await read($, goNames))
     const found = matching(here, query)
     const top = query === '' ? mostUsed(here, await read($, goUses)) : []
+    const isMoving = await isOn($, 'banners')
     const row = (x: Entry, prefix: string, hotkey?: string) => (
-      <Button key={`${prefix}-${x.id}`} label={x.label} {...(hotkey === undefined ? {} : { hotkey })} onPress={() => launch($, x)} />
+      <Button key={`${prefix}-${x.id}`} label={x.label} {...(hotkey === undefined ? {} : { hotkey })} onPress={() => launch($, x)}>
+        {hotkey !== undefined && <Text dimColor>{`${hotkey} · `}</Text>}
+        {x.label}
+      </Button>
     )
+    const head = (title: string) => {
+      const bar = barSvg(colorOf(title))
+
+      return (
+        <Box gap="sm" alignItems="center">
+          {Svg !== undefined && <Svg source={bar.source} alt="" width={bar.width} height={bar.height} />}
+          <Text weight="bold">{title}</Text>
+        </Box>
+      )
+    }
+    const banner = bannerSvg('Go', `${here.length} tool${here.length === 1 ? '' : 's'} · type, then press Enter`, { isMoving })
 
     return (
-      <Box flexDirection="column" padding="sm" gap="sm">
+      <Box flexDirection="column" padding="sm" gap="md">
+        {Svg !== undefined && <Svg source={banner.source} alt={`Go: ${here.length} tools`} width={banner.width} height={banner.height} isInteractive={isMoving} />}
         <Input
           key="go-search"
           placeholder="What do you want to do?"
@@ -980,7 +1078,7 @@ export const register: Register = on => {
         />
         {top.length > 0 && (
           <Box flexDirection="column" gap="sm">
-            <Text weight="bold">Most used</Text>
+            {head('Most used')}
             <Box gap="sm" flexWrap="wrap">
               {top.map((x, i) => row(x, 'top', String(i + 1)))}
             </Box>
@@ -989,12 +1087,98 @@ export const register: Register = on => {
         {found.length === 0 && <Text dimColor>{here.length === 0 ? 'No tools are switched on.' : 'Nothing matches that.'}</Text>}
         {groupsOf(found).map(([group, entries]) => (
           <Box flexDirection="column" gap="sm">
-            <Text weight="bold">{group}</Text>
+            {head(group)}
             <Box gap="sm" flexWrap="wrap">
               {entries.map(x => row(x, 'go'))}
             </Box>
           </Box>
         ))}
+      </Box>
+    )
+  })
+
+  on('command.run', { command: 'whatsnew' }, async ($, e) => {
+    const { folder, rest } = splitArgs(e.args)
+    const found = await loadNews($, rest, folder)
+    await $.ui.open({ id: NEWS_PANE, title: "What's new" })
+
+    return { text: found.problem === '' ? `What's new: ${found.scope}.` : found.problem }
+  })
+
+  on('ui.render', { component: 'Pane', requestId: NEWS_PANE }, async ($, e) => {
+    const { Box, Text, Button, Input, Svg } = $.ui.resolve(e) as ElementTable<'desktop'>
+    const found = await read($, news)
+    const others = (await read($, projects)).filter(p => p !== found.folder)
+    const groups = groupNews(found.subjects)
+    const subtitle = found.problem === '' ? found.scope : 'No history to show'
+    const stats =
+      found.problem === ''
+        ? (['New', 'Fixed', 'Changed'] as const).map(g => ({
+            n: groups.find(([name]) => name === g)?.[1].length ?? 0,
+            label: g.toLowerCase(),
+            color: STAT_COLORS[g] ?? '#ffffff',
+          }))
+        : []
+    const isMoving = await isOn($, 'banners')
+    const banner = bannerSvg("What's new", subtitle, { stats, bars: found.days, isMoving })
+    const isPicked = (range: string) => (found.asked === range ? { variant: 'primary' as const } : {})
+
+    return (
+      <Box flexDirection="column" padding="sm" gap="md">
+        {Svg !== undefined ? (
+          <Svg source={banner.source} alt={`What's new: ${subtitle}`} width={banner.width} height={banner.height} isInteractive={isMoving} />
+        ) : (
+          <Text weight="bold">{subtitle}</Text>
+        )}
+        <Box gap="sm" flexWrap="wrap">
+          <Button key="news-auto" label="Latest" {...isPicked('')} onPress={() => loadNews($, '', found.folder)} />
+          <Button key="news-7d" label="7 days" {...isPicked('7d')} onPress={() => loadNews($, '7d', found.folder)} />
+          <Button key="news-30d" label="30 days" {...isPicked('30d')} onPress={() => loadNews($, '30d', found.folder)} />
+        </Box>
+        {found.problem !== '' && <Text dimColor>{found.problem}</Text>}
+        {found.problem === '' && groups.length === 0 && <Text dimColor>Nothing to tell yet.</Text>}
+        {groups.map(([group, lines]) => (
+          <Box flexDirection="column" gap="sm">
+            <Box gap="sm" alignItems="center">
+              {Svg !== undefined && <Svg source={barSvg(colorOf(group)).source} alt="" width={6} height={22} />}
+              <Text weight="bold">{group}</Text>
+            </Box>
+            {lines.map(line => (
+              <Text wrap="wrap">{`• ${line}`}</Text>
+            ))}
+          </Box>
+        ))}
+        {groups.length > 0 && (
+          <Box gap="sm" flexWrap="wrap">
+            <Button
+              key="news-fill"
+              variant="primary"
+              label="Put in message box"
+              onPress={async () => $.prompt.fill({ text: newsText((await read($, news)).subjects), mode: 'replace' })}
+            />
+            <Button
+              key="news-ask"
+              label="Ask Claude to polish it"
+              onPress={async () =>
+                $.prompt.fill({
+                  text: `Rewrite these release notes in plain words for people who use the app. Keep them short and invent nothing.\n\n${newsText((await read($, news)).subjects)}`,
+                  mode: 'replace',
+                })
+              }
+            />
+          </Box>
+        )}
+        <Box flexDirection="column" gap="sm">
+          {others.length > 0 && <Text dimColor>Another project</Text>}
+          {others.length > 0 && (
+            <Box gap="sm" flexWrap="wrap">
+              {others.map((path, i) => (
+                <Button key={`news-project-${i}`} label={folderName(path)} onPress={() => loadNews($, '', path)} />
+              ))}
+            </Box>
+          )}
+          <Input key="news-folder" placeholder="Or type a project folder, like ~/my-app" onSubmit={(v: string) => loadNews($, '', v.trim())} />
+        </Box>
       </Box>
     )
   })

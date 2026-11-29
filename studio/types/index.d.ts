@@ -9,6 +9,8 @@ declare module 'claude-code' {
       todos: Shaped<{ id: number; text: string; isDone: boolean }[]>
       flowers: number
       goQuery: string
+      news: Shaped<{ scope: string; subjects: string[]; problem: string; folder: string; asked: string; days: number[] }>
+      projects: Shaped<string[]>
       goUses: Shaped<Record<string, number>>
       goNames: Shaped<string[]>
       failing: Shaped<{ name: string; isFixed: boolean }[]>
