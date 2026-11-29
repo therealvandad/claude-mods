@@ -906,7 +906,7 @@ export const CATALOG: readonly CatalogMod[] = [
   },
   {
     "name": "cockpit",
-    "version": "0.13.0",
+    "version": "0.14.0",
     "description": "One tabbed cockpit pane (overview, tool timeline, files, todo, history, errors, links, palette) plus a git/spend band, forecasts, shelves and pins",
     "help": "cockpit",
     "helpDesc": "Open the cockpit pane: /cockpit [overview|timeline|files|todo|history|errors|links|palette]",
@@ -2387,7 +2387,7 @@ export const CATALOG: readonly CatalogMod[] = [
   },
   {
     "name": "mod-manager",
-    "version": "0.5.0",
+    "version": "0.6.0",
     "description": "Front door for a collection of mods and other Claude plugins: catalog, installed list, bundles, remote update check, and install/enable/disable/update/uninstall command lines you can copy or run after a two-step confirm; a Features tab turns each mod's pop-up…",
     "help": "mm",
     "helpDesc": "Mod manager: open the pane and list every command",
@@ -3378,6 +3378,43 @@ export const CATALOG: readonly CatalogMod[] = [
       {
         "name": "sound",
         "desc": "Sound packs: /sound <retro|wood|glass|silent|off>, ticks, speak, quiet"
+      }
+    ],
+    "features": []
+  },
+  {
+    "name": "studio",
+    "version": "0.1.0",
+    "description": "A whiteboard Claude can draw on, a creature above the message box, a task board, before and after views, a note of installs, deletes and websites, a morning briefing and optional reply summaries",
+    "help": "studio",
+    "helpDesc": "Task board, before and after, what changed, briefing",
+    "category": "assist",
+    "deps": [],
+    "hasDeps": false,
+    "cmds": [
+      {
+        "name": "studio",
+        "desc": "Task board, before and after, what changed, briefing"
+      },
+      {
+        "name": "board",
+        "desc": "Claude's tasks as a board"
+      },
+      {
+        "name": "compare",
+        "desc": "Before and after of recent edits"
+      },
+      {
+        "name": "changed",
+        "desc": "What this chat installed, deleted and contacted"
+      },
+      {
+        "name": "brief",
+        "desc": "Where this project was left"
+      },
+      {
+        "name": "whiteboard",
+        "desc": "Claude's last diagram"
       }
     ],
     "features": []

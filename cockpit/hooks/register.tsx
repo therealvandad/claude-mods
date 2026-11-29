@@ -2,6 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { ElementTable, Hook, Register, Timer } from 'claude-code'
 
 // Global reduced-motion switch: owned by the `motion` mod (`/motion on|off`).
+const moodAtom = atom({ plugin: 'cockpit', key: 'mood' } as const, 'idle' as Mood)
 const panelQuery = atom({ plugin: 'cockpit', key: 'panelQuery' } as const, '')
 const motionIsOn = atom({ plugin: 'motion', key: 'isOn' } as const, true)
 // Shared look switches owned by the `settings` mod (read only): calm means no decorative motion.
@@ -47,7 +48,9 @@ import {
 } from './plain'
 import type { View } from './plain'
 import { drawSteps, stepsOf, styleFor } from './chat'
-import { isPremium, PREMIUM_NAMES, premiumStyle, scene, stepBar } from './premium'
+import { isColor, isPremium, PREMIUM_NAMES, premiumStyle, scene, setMine, stepBar } from './premium'
+import type { Mood } from './premium'
+import { soundFor } from './sound'
 import type { LookOptions } from './premium'
 import { COLOR_NAMES, colorLabel, colorName, themeFor } from './colors'
 import { addMark, drawNote, errorNote, markNote, settleMarks, SLOW_MS, slowNote } from './rows'
@@ -387,15 +390,31 @@ const flushStore = async (d: Dollar) => {
 
 const optionsOf = (how: Partial<View>): LookOptions => ({ size: how.size ?? 'medium', glass: how.glass ?? 'frosted', corners: how.corners ?? 'soft' })
 
+/** What Claude is doing, for the backdrop's light. Written only when it changes, so the scene is not restarted. */
+const setMood = async (d: Dollar, mood: Mood) => {
+  if ((await read(d, moodAtom)) !== mood) {
+    await update(d, moodAtom, () => mood)
+  }
+}
+
+/** With sound on, the theme is sent again so the ambience starts and stops with Claude's work. */
+const followWork = async (d: Dollar) => {
+  if ((await read(d, view)).sound === true) {
+    await applyChatLook(d)
+  }
+}
+
 const applyChatLook = async (d: Dollar) => {
   // The answer is kept, so `/bar chat on` can say why nothing changed when nothing does.
   const how = await read(d, view)
   // one theme stands at a time, so the chat style and the colors are sent together
   const name = colorName(how.colors)
   const options = optionsOf(how)
+  setMine(how.mineA ?? '', how.mineB ?? '')
+  const isWorking = (await read(d, moodAtom)) === 'working'
   // A premium look brings its own message cards; the other themes keep the chosen chat style.
   const look = { ...themeFor(name, options), ...(how.chat === false ? {} : { style: isPremium(name) ? premiumStyle(name, options) : styleFor(how.chatStyle) }) }
-  const said = await d.theme.set(look).then(
+  const said = await d.theme.set(how.sound === true ? { ...look, sound: soundFor(isWorking) } : look).then(
     r => (r.isDrawn ? 'The app accepted it.' : `The app is not drawing it: ${'reason' in r ? String(r.reason) : 'no reason given'}`),
     (e: unknown) => `The app refused it: ${String(e).slice(0, 200)}`,
   )
@@ -407,8 +426,8 @@ const setView = async (d: Dollar, patch: Partial<View>) => {
   await update(d, view, () => next)
   await d.store.set('view', next)
 
-  if ([patch.chat, patch.chatStyle, patch.colors, patch.size, patch.glass, patch.corners].some(x => x !== undefined)) {
-    if (next.chat === false && colorName(next.colors) === 'app') {
+  if ([patch.chat, patch.chatStyle, patch.colors, patch.size, patch.glass, patch.corners, patch.sound, patch.mineA, patch.mineB].some(x => x !== undefined)) {
+    if (next.chat === false && colorName(next.colors) === 'app' && next.sound !== true) {
       await d.theme.clear().catch(() => undefined)
     } else {
       await applyChatLook(d)
@@ -480,6 +499,27 @@ const unwatchSlow = async (d: Dollar, id: string) => {
 }
 
 const runBar = async (d: Dollar, args: string) => {
+  const mine = /^mylook\s+(#[0-9a-f]{6})\s+(#[0-9a-f]{6})$/i.exec(args.trim())
+
+  if (mine !== null) {
+    await setView(d, { mineA: (mine[1] ?? '').toLowerCase(), mineB: (mine[2] ?? '').toLowerCase(), colors: 'mine' })
+
+    return { text: 'My look is on, built from your two colors.' }
+  }
+  const sounds = /^(sound|living)\s+(on|off)$/i.exec(args.trim())
+
+  if (sounds !== null) {
+    const isOn = (sounds[2] ?? '').toLowerCase() === 'on'
+
+    if ((sounds[1] ?? '').toLowerCase() === 'sound') {
+      await setView(d, { sound: isOn })
+
+      return { text: isOn ? 'Sound on. Press the speaker button in the title bar to hear it.' : 'Sound off.' }
+    }
+    await setView(d, { living: isOn })
+
+    return { text: isOn ? 'The backdrop now reacts to Claude.' : 'The backdrop stays calm.' }
+  }
   const option = /^(size|glass|corners)\s+(small|medium|large|clear|frosted|solid|soft|sharp)$/i.exec(args.trim())
 
   if (option !== null) {
@@ -537,7 +577,7 @@ const runBar = async (d: Dollar, args: string) => {
     const how = await read(d, view)
     const chatNow = how.chat === false ? 'off' : how.chatStyle === 'clean' ? 'clean' : 'roomy'
 
-    return { text: `/${barName} size|glass|corners (premium looks)\n/${barName} colors ${COLOR_NAMES.join('|')} (now ${colorName(how.colors)})\n/${barName} rows on|off (now ${how.rows === false ? 'off' : 'on'})\n/${barName} chat roomy|clean|off (now ${chatNow})\n/${barName} look plain|rich (now ${how.look})\n${out.text}` }
+    return { text: `/${barName} mylook #rrggbb #rrggbb · /${barName} living on|off · /${barName} sound on|off\n/${barName} size|glass|corners (premium looks)\n/${barName} colors ${COLOR_NAMES.join('|')} (now ${colorName(how.colors)})\n/${barName} rows on|off (now ${how.rows === false ? 'off' : 'on'})\n/${barName} chat roomy|clean|off (now ${chatNow})\n/${barName} look plain|rich (now ${how.look})\n${out.text}` }
   }
 
   if (out.isChanged) {
@@ -783,9 +823,10 @@ export const register: Register = on => {
   // This mod's own section in the shared "Mod manager" settings panel.
   on('ui.render', { component: 'Pane', plugin: '*', requestId: 'mod-settings' }, async ($, e, next) => {
     const ui = $.ui.resolve(e)
-    const { Box, Text, Button, Select } = ui
+    const { Box, Text, Button, Select, Input } = ui as ElementTable<'desktop'>
     const Svg = e.surface === 'desktop' ? (ui as ElementTable<'desktop'>).Svg : undefined
     const how = await read($, view)
+    setMine(how.mineA ?? '', how.mineB ?? '')
     const options = optionsOf(how)
     const current = colorName(how.colors)
     const query = await read($, panelQuery)
@@ -798,6 +839,8 @@ export const register: Register = on => {
         </Box>
       ) : null
     const rows = [
+      Row('cp-living', 'Backdrop reacts to Claude', how.living === false ? 'Off' : 'On', () => setView($, { living: how.living === false })),
+      Row('cp-sound', 'Soft sound (press the title bar speaker)', how.sound === true ? 'On' : 'Off', () => setView($, { sound: how.sound !== true })),
       Row('cp-rows', 'Notes under rows', how.rows === false ? 'Off' : 'On', () => setView($, { rows: how.rows === false })),
       Row('cp-clean', 'Row above the message box', how.clean ? 'Off' : 'On', () => setView($, { clean: !how.clean })),
       Row('cp-alert', 'Done pop-up', how.alert ? 'On' : 'Off', () => setView($, { alert: !how.alert })),
@@ -815,6 +858,8 @@ export const register: Register = on => {
               </Box>
             ))}
           </Box>
+          <Input key="cp-mine-a" label="My look, first color" placeholder="#ff6ad5" value={how.mineA} onSubmit={(v: string) => (isColor(v.trim()) ? setView($, { mineA: v.trim().toLowerCase(), colors: 'mine' }) : undefined)} />
+          <Input key="cp-mine-b" label="My look, second color" placeholder="#4ad9ff" value={how.mineB} onSubmit={(v: string) => (isColor(v.trim()) ? setView($, { mineB: v.trim().toLowerCase(), colors: 'mine' }) : undefined)} />
           <Select key="cp-theme" label="Theme" value={current} options={COLOR_NAMES.map(c => ({ value: c, label: colorLabel(c) }))} onSelect={(v: string) => setView($, { colors: colorName(v) })} />
           <Select key="cp-size" label="Text size" value={options.size} options={[{ value: 'small', label: 'Small' }, { value: 'medium', label: 'Medium' }, { value: 'large', label: 'Large' }]} onSelect={(v: string) => setView($, { size: v as LookOptions['size'] })} />
           <Select key="cp-glass" label="Glass" value={options.glass} options={[{ value: 'clear', label: 'Clear' }, { value: 'frosted', label: 'Frosted' }, { value: 'solid', label: 'Solid' }]} onSelect={(v: string) => setView($, { glass: v as LookOptions['glass'] })} />
@@ -883,7 +928,7 @@ export const register: Register = on => {
 
     const wanted = await read($, view)
 
-    if (wanted.chat !== false || colorName(wanted.colors) !== 'app') {
+    if (wanted.chat !== false || colorName(wanted.colors) !== 'app' || wanted.sound === true) {
       await applyChatLook($)
     }
     await loadBar($, e.cwd).catch(() => undefined)
@@ -962,6 +1007,8 @@ export const register: Register = on => {
         return { ...reduceTurnStart(l, at), before }
       })
       await syncTicker($, config, true)
+      await setMood($, 'working')
+      await followWork($)
     }
 
     return next(e)
@@ -1129,6 +1176,7 @@ export const register: Register = on => {
 
       if (ran.deny === undefined) {
         await update($, editMarks, m => settleMarks(m, ok))
+        await setMood($, ok ? 'passed' : 'failed')
       }
     }
     await addLinks($, urlsIn(output), endedAt)
@@ -1143,6 +1191,15 @@ export const register: Register = on => {
     if (e.agentId === undefined) {
       stopTicker()
       isPermissionOpen = false
+      const ended = await read($, moodAtom)
+
+      // a result stays lit for a moment, then the sky calms
+      if (ended === 'working') {
+        await setMood($, 'idle')
+      } else if (ended !== 'idle') {
+        $.clock.after(9000, () => void setMood($, 'idle').catch(() => undefined))
+      }
+      await followWork($)
       const at = await $.clock.now()
       const todayUsd = (await read($, daily))[dayKey(at)]?.usd ?? null
       await update($, barLive, l => reduceTurnEnd(reduceUsage(l, usage), { isAnswer: e.reason === 'answer', todayUsd }))
@@ -1273,8 +1330,11 @@ export const register: Register = on => {
     }
     const { Svg } = $.ui.resolve(e)
     const isMoving = (await read($, motionIsOn)) && !(await read($, settingsIsCalm))
+    const how = await read($, view)
+    setMine(how.mineA ?? '', how.mineB ?? '')
+    const mood = how.living === false ? 'idle' : await read($, moodAtom)
 
-    return <Svg source={scene(wanted, isMoving)} alt="A slow, soft backdrop" isInteractive />
+    return <Svg source={scene(wanted, isMoving, mood)} alt="A slow, soft backdrop" isInteractive />
   })
 
   // The app keeps its own working row (what it is doing, time, tokens); the step line goes under it.

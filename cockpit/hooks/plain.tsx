@@ -7,14 +7,14 @@ import { COLOR_NAMES, colorLabel, colorName } from './colors'
 import type { ColorName } from './colors'
 import type { LookOptions } from './premium'
 
-export type View = { look: 'plain' | 'rich'; clean: boolean; alert: boolean; chat: boolean; chatStyle: 'roomy' | 'clean'; rows: boolean; colors: ColorName; size: LookOptions['size']; glass: LookOptions['glass']; corners: LookOptions['corners'] }
+export type View = { look: 'plain' | 'rich'; clean: boolean; alert: boolean; chat: boolean; chatStyle: 'roomy' | 'clean'; rows: boolean; colors: ColorName; size: LookOptions['size']; glass: LookOptions['glass']; corners: LookOptions['corners']; living: boolean; sound: boolean; mineA: string; mineB: string }
 
-export const DEFAULT_VIEW: View = { look: 'plain', clean: false, alert: true, chat: true, chatStyle: 'roomy', rows: true, colors: 'app', size: 'medium', glass: 'frosted', corners: 'soft' }
+export const DEFAULT_VIEW: View = { look: 'plain', clean: false, alert: true, chat: true, chatStyle: 'roomy', rows: true, colors: 'app', size: 'medium', glass: 'frosted', corners: 'soft', living: true, sound: false, mineA: '#ff6ad5', mineB: '#4ad9ff' }
 
 export const viewOf = (raw: unknown): View => {
   const r = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>
 
-  return { look: r.look === 'rich' ? 'rich' : 'plain', clean: r.clean === true, alert: r.alert !== false, chat: r.chat !== false, chatStyle: r.chatStyle === 'clean' ? 'clean' : 'roomy', rows: r.rows !== false, colors: colorName(r.colors), size: r.size === 'small' || r.size === 'large' ? r.size : 'medium', glass: r.glass === 'clear' || r.glass === 'solid' ? r.glass : 'frosted', corners: r.corners === 'sharp' ? 'sharp' : 'soft' }
+  return { look: r.look === 'rich' ? 'rich' : 'plain', clean: r.clean === true, alert: r.alert !== false, chat: r.chat !== false, chatStyle: r.chatStyle === 'clean' ? 'clean' : 'roomy', rows: r.rows !== false, colors: colorName(r.colors), size: r.size === 'small' || r.size === 'large' ? r.size : 'medium', glass: r.glass === 'clear' || r.glass === 'solid' ? r.glass : 'frosted', corners: r.corners === 'sharp' ? 'sharp' : 'soft', living: r.living !== false, sound: r.sound === true, mineA: typeof r.mineA === 'string' ? r.mineA : '#ff6ad5', mineB: typeof r.mineB === 'string' ? r.mineB : '#4ad9ff' }
 }
 
 export const CONTEXT_FULL = 80

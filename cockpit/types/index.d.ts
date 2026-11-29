@@ -81,6 +81,7 @@ declare module 'claude-code' {
   interface PluginState {
     cockpit: {
       panelQuery: string
+      mood: 'idle' | 'working' | 'passed' | 'failed'
       tab: string
       now: number
       sessionStart: number
@@ -109,7 +110,7 @@ declare module 'claude-code' {
       barConfig: Shaped<BarConfig>
       barLive: Shaped<BarLive>
       isTypingHidden: boolean
-      view: Shaped<{ look: 'plain' | 'rich'; clean: boolean; alert: boolean; chat: boolean; chatStyle: 'roomy' | 'clean'; rows: boolean; colors: 'app' | 'aurora' | 'midnightpro' | 'editorial' | 'obsidian' | 'abyss' | 'ember' | 'paper' | 'midnight' | 'contrast' | 'nord' | 'forest' | 'ocean' | 'rose' | 'mocha' | 'sunset' | 'lavender' | 'graphite' | 'mint' | 'berry' | 'sand' | 'solar'; size: 'small' | 'medium' | 'large'; glass: 'clear' | 'frosted' | 'solid'; corners: 'soft' | 'sharp' }>
+      view: Shaped<{ look: 'plain' | 'rich'; clean: boolean; alert: boolean; chat: boolean; chatStyle: 'roomy' | 'clean'; rows: boolean; colors: 'app' | 'aurora' | 'midnightpro' | 'editorial' | 'obsidian' | 'abyss' | 'ember' | 'mine' | 'paper' | 'midnight' | 'contrast' | 'nord' | 'forest' | 'ocean' | 'rose' | 'mocha' | 'sunset' | 'lavender' | 'graphite' | 'mint' | 'berry' | 'sand' | 'solar'; size: 'small' | 'medium' | 'large'; glass: 'clear' | 'frosted' | 'solid'; corners: 'soft' | 'sharp'; living: boolean; sound: boolean; mineA: string; mineB: string }>
       myPrompts: Shaped<Record<string, number>>
       editMarks: Shaped<Record<string, 'untested' | 'tested' | 'failed'>>
       slow: Shaped<Record<string, number>>

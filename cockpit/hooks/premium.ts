@@ -5,7 +5,8 @@ import type { ThemeSetArgs, ThemeStyle } from 'claude-code'
 
 import { makeColors } from './make-colors'
 
-export type PremiumName = 'aurora' | 'midnightpro' | 'editorial' | 'obsidian' | 'abyss' | 'ember'
+export type PremiumName = 'aurora' | 'midnightpro' | 'editorial' | 'obsidian' | 'abyss' | 'ember' | 'mine'
+export type Mood = 'idle' | 'working' | 'passed' | 'failed'
 export type LookOptions = { size: 'small' | 'medium' | 'large'; glass: 'clear' | 'frosted' | 'solid'; corners: 'soft' | 'sharp' }
 
 export const DEFAULT_OPTIONS: LookOptions = { size: 'medium', glass: 'frosted', corners: 'soft' }
@@ -55,7 +56,7 @@ const CURTAINS = curtain('e', 's1', 30, 300, 120, 0) + curtain('f', 's2', 24, 52
 const STARS = Array.from({ length: 22 }, (_, i) => `<circle cx="${(i * 397) % 1580 + 10}" cy="${(i * 211) % 420 + 20}" r="${1 + (i % 3) * 0.6}" fill="#ffffff" fill-opacity="${0.25 + (i % 4) * 0.12}"/>`).join('')
 const BUBBLES = Array.from({ length: 9 }, (_, i) => `<circle class="u${i % 3}" cx="${120 + i * 170}" cy="${760 + (i % 4) * 60}" r="${4 + (i % 3) * 3}" fill="none" stroke="#9fe8f0" stroke-opacity="0.3" stroke-width="1.5"/>`).join('')
 
-export const LOOKS: Record<PremiumName, Look> = {
+export const LOOKS = {
   aurora: {
     label: 'Aurora Glass', mode: 'dark', page: '#090d22', surfaces: ['#111737', '#171e45', '#1e2652'], text: ['#f2f4ff', '#c9d0f2', '#a8b1da'],
     accent: '#8b7cff', heading: '#9ff5e2', font: 'sans',
@@ -123,6 +124,62 @@ export const LOOKS: Record<PremiumName, Look> = {
       STARS + blob('a', 800, 1060, 760, 330, 'g1') + blob('b', 250, 900, 620, 300, 'g2') + blob('c', 1350, 150, 640, 330, 'g3'),
     motion: drift([['a', 46, 120, -40], ['b', 54, 170, 30], ['c', 62, -180, 60]]),
   },
+} as unknown as Record<PremiumName, Look>
+
+const mix = (a: string, b: string, t: number): Hex => {
+  const part = (hex: string, i: number) => parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16)
+
+  return `#${[0, 1, 2].map(i => Math.round(part(a, i) * (1 - t) + part(b, i) * t).toString(16).padStart(2, '0')).join('')}`
+}
+
+export const MY_COLORS: readonly [string, string] = ['#ff6ad5', '#4ad9ff']
+
+export const isColor = (v: string): boolean => /^#[0-9a-f]{6}$/i.test(v)
+
+/** A whole look from two colors: dark surfaces tinted by the first, light and bubbles from both. */
+export const buildMine = (first: string, second: string): Look => {
+  const a = isColor(first) ? first.toLowerCase() : MY_COLORS[0]
+  const b = isColor(second) ? second.toLowerCase() : MY_COLORS[1]
+  const page = mix(a, '#06070b', 0.92)
+  const panel = mix(a, '#0b0c12', 0.86)
+
+  return {
+    label: 'My look', mode: 'dark', page, surfaces: [mix(a, '#0a0b10', 0.89), panel, mix(a, '#101119', 0.82)], text: ['#f6f7fb', '#d3d6e4', '#b2b7ca'],
+    accent: mix(a, '#ffffff', 0.35), heading: mix(b, '#ffffff', 0.55), font: 'sans',
+    user: { text: '#ffffff', bg: mix(a, '#000000', 0.5), border: `${mix(b, '#ffffff', 0.4)}55`, stops: [mix(a, '#000000', 0.45), mix(b, '#000000', 0.55)] },
+    reply: { text: '#eef0f8', bg: `${panel}ee`, border: `${mix(a, '#ffffff', 0.45)}44`, stops: [`${mix(a, '#12131c', 0.78)}ee`, `${mix(b, '#0b0c12', 0.9)}ee`] },
+    tool: { text: '#dde1f0', bg: `${panel}ee`, border: `${b}66` },
+    bar: [mix(a, '#ffffff', 0.2) as Hex, mix(b, '#ffffff', 0.2) as Hex],
+    art: `<defs>${glow('g1', a, 0.62)}${glow('g2', b, 0.55)}${glow('g3', mix(a, b, 0.5), 0.45)}</defs>` + blob('a', 300, 120, 620, 300, 'g1') + blob('b', 1320, 240, 600, 280, 'g2') + blob('c', 760, 980, 760, 300, 'g3'),
+    motion: drift([['a', 40, 200, 60], ['b', 48, -220, 80], ['c', 56, 140, -70]]),
+  }
+}
+
+LOOKS.mine = buildMine(...MY_COLORS)
+
+/** Points the "My look" entry at the person's two colors before anything draws or sends it. */
+export const setMine = (first: string, second: string) => {
+  LOOKS.mine = buildMine(first, second)
+}
+
+const MOODS: Record<Exclude<Mood, 'idle'>, { color: string; strength: number; pulse: number }> = {
+  working: { color: '#7fd8ff', strength: 0.34, pulse: 3.2 },
+  passed: { color: '#4ee59a', strength: 0.5, pulse: 4.5 },
+  failed: { color: '#ff6f61', strength: 0.48, pulse: 4.5 },
+}
+
+/** The extra light for what Claude is doing: a wide soft glow from the top that breathes. */
+const moodLayer = (mood: Mood, isMoving: boolean): string => {
+  if (mood === 'idle') {
+    return ''
+  }
+  const m = MOODS[mood]
+
+  return (
+    `<defs>${glow('mood', m.color, m.strength)}</defs>` +
+    (isMoving ? `<style>.mo{animation:mo ${m.pulse}s ease-in-out infinite}@keyframes mo{50%{opacity:0.45}}@media (prefers-reduced-motion:reduce){.mo{animation:none}}</style>` : '') +
+    '<g class="mo"><ellipse cx="800" cy="0" rx="1000" ry="520" fill="url(#mood)"/></g>'
+  )
 }
 
 export const PREMIUM_NAMES = Object.keys(LOOKS) as PremiumName[]
@@ -130,11 +187,11 @@ export const PREMIUM_NAMES = Object.keys(LOOKS) as PremiumName[]
 export const isPremium = (name: string): name is PremiumName => (PREMIUM_NAMES as string[]).includes(name)
 
 /** The backdrop drawing. Still: the same picture with nothing moving. */
-export const scene = (name: PremiumName, isMoving: boolean): string => {
+export const scene = (name: PremiumName, isMoving: boolean, mood: Mood = 'idle'): string => {
   const look = LOOKS[name]
   const style = isMoving ? `<style>${look.motion}@media (prefers-reduced-motion:reduce){*{animation:none}}</style>` : ''
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice">${style}<rect width="1600" height="1000" fill="${look.page}"/>${look.art}</svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice">${style}<rect width="1600" height="1000" fill="${look.page}"/>${look.art}${moodLayer(mood, isMoving)}</svg>`
 }
 
 export const premiumColors = (name: PremiumName) => {
