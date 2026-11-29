@@ -13,10 +13,13 @@ export type Progress = {
   actions: number
   isPlanned: boolean
   parts: Part[]
+  files: number
+  tests: Tests
 }
+export type Tests = 'passed' | 'failed' | 'none'
 export type Step = { label: string; status: string }
 
-export const IDLE: Progress = { state: 'idle', startedAt: 0, now: 0, stepAt: 0, actions: 0, isPlanned: false, parts: [] }
+export const IDLE: Progress = { state: 'idle', startedAt: 0, now: 0, stepAt: 0, actions: 0, isPlanned: false, parts: [], files: 0, tests: 'none' }
 export const LINGER_MS = 20_000
 const MOST_PARTS = 48
 
@@ -122,6 +125,52 @@ export const lineOf = (v: View): { main: string; side: string } => ({
   main: v.total > 0 && v.state === 'working' ? `${v.done}/${v.total}  ${v.title}` : v.title,
   side: `${v.elapsed}${v.left === '' ? '' : `, about ${v.left.slice(1)} left (guess)`}${v.total === 0 || v.state !== 'working' ? `, ${v.actions} ${v.actions === 1 ? 'action' : 'actions'}` : ''}`,
 })
+
+/** A finished task long or busy enough for the finish card to open by itself. */
+export const isBig = (p: Progress): boolean => p.state === 'done' && (p.now - p.startedAt >= 60_000 || p.actions >= 15)
+
+const burst = (x: number, y: number, r: number, color: string, begin: number): string => {
+  const timing = `dur="1.4s" begin="${begin}s" repeatCount="3"`
+
+  return Array.from({ length: 12 }, (_, i) => {
+    const angle = (i * Math.PI) / 6
+    const [dx, dy] = [Math.cos(angle) * r, Math.sin(angle) * r]
+
+    return `<circle cx="${x}" cy="${y}" r="3.2" fill="${color}" opacity="0"><animate attributeName="cx" values="${x};${(x + dx).toFixed(1)}" ${timing}/><animate attributeName="cy" values="${y};${(y + dy).toFixed(1)};${(y + dy + 10).toFixed(1)}" ${timing}/><animate attributeName="opacity" values="1;1;0" ${timing}/></circle>`
+  }).join('')
+}
+
+/** The card a big task ends on: how long, how many files, how many actions and what the tests said. */
+export const finishSvg = (p: Progress, width: number, hasFireworks: boolean): Picture => {
+  const inner = width - 40
+  const text = (x: number, y: number, size: number, color: string, s: string, extra = '') => `<text x="${x}" y="${y}" font-size="${size}" fill="${color}" ${FONT} ${extra}>${s}</text>`
+  const said = { passed: { n: 'Passed', color: '#4FF0C8' }, failed: { n: 'Failed', color: '#FF8F7F' }, none: { n: 'None', color: '#A7AECB' } }[p.tests]
+  const figures = [
+    { n: clockOf(p.now - p.startedAt), label: 'time', color: '#F4F6FF' },
+    { n: String(p.files), label: p.files === 1 ? 'file edited' : 'files edited', color: '#C58BFF' },
+    { n: String(p.actions), label: p.actions === 1 ? 'action' : 'actions', color: '#6AA8FF' },
+    { n: said.n, label: p.tests === 'none' ? 'tests seen' : 'last test run', color: said.color },
+  ]
+  const column = inner / figures.length
+  const fireworks = hasFireworks && p.tests !== 'failed' ? burst(width - 70, 46, 40, '#FFD36A', 0) + burst(width - 150, 30, 28, '#4FF0C8', 0.45) + burst(width - 38, 50, 24, '#FF7FB0', 0.8) : ''
+
+  return {
+    width,
+    height: CARD_HEIGHT,
+    source: [
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${CARD_HEIGHT}" viewBox="0 0 ${width} ${CARD_HEIGHT}">`,
+      `<defs>${gradient}${clip(20, 156, inner, 14)}<clipPath id="card"><rect width="${width}" height="${CARD_HEIGHT}" rx="16"/></clipPath>`,
+      '<radialGradient id="v"><stop offset="0" stop-color="#7F77DD" stop-opacity="0.5"/><stop offset="1" stop-color="#7F77DD" stop-opacity="0"/></radialGradient>',
+      '<radialGradient id="t"><stop offset="0" stop-color="#1D9E75" stop-opacity="0.45"/><stop offset="1" stop-color="#1D9E75" stop-opacity="0"/></radialGradient></defs>',
+      `<g clip-path="url(#card)"><rect width="${width}" height="${CARD_HEIGHT}" fill="#0D1020"/><circle cx="${width - 60}" cy="10" r="150" fill="url(#v)"/><circle cx="40" cy="${CARD_HEIGHT}" r="150" fill="url(#t)"/><rect width="${width}" height="4" fill="url(#g)"/></g>`,
+      text(20, 58, 38, '#F4F6FF', 'Done', 'font-weight="700"'),
+      ...figures.map((f, i) => text(20 + i * column, 108, 30, f.color, f.n, 'font-weight="600"') + text(20 + i * column, 128, 13, '#A7AECB', f.label)),
+      segments(p.parts, 20, 156, inner, 14),
+      fireworks,
+      '</svg>',
+    ].join(''),
+  }
+}
 
 const gradient = '<linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4FF0C8"/><stop offset="0.55" stop-color="#6AA8FF"/><stop offset="1" stop-color="#C58BFF"/></linearGradient>'
 

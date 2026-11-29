@@ -43,8 +43,10 @@ import type { Entry } from './launch'
 import { folderName, groupNews, LAST, MOST_COMMITS, newsText, NO_NEWS, splitArgs, wantedOf, withProject } from './notes'
 import type { News } from './notes'
 import { bannerSvg, barSvg, colorOf, DAYS_SHOWN, perDay, STAT_COLORS } from './look'
-import { barSvgOf, cardSvg, IDLE, isPlanTool, kindOf, LINGER_MS, lineOf, ringSvg, started, viewOf, withAction, withPlan } from './progress'
-import type { Progress } from './progress'
+import { barSvgOf, cardSvg, finishSvg, IDLE, isBig, isPlanTool, kindOf, LINGER_MS, lineOf, ringSvg, started, viewOf, withAction, withPlan } from './progress'
+import type { Progress, Tests } from './progress'
+import { CREATURES, creatureOf } from './creatures'
+import type { Creature } from './creatures'
 import type { Building, Card, Chart, Compared, Drawing, Mood, Todo, Touched } from './pure'
 
 type Dollar = Parameters<Hook<'session.start'>>[0]
@@ -59,6 +61,7 @@ const TODO_TOOL = 'mcp__studio__todos'
 const CHART_PANE = 'studio-chart'
 const GO_PANE = 'studio-go'
 const NEWS_PANE = 'studio-news'
+const CREATURE_PANE = 'studio-creature'
 const BREAK_MINUTES = 5
 const NO_CHART: Chart = { title: '', kind: 'bar', labels: [], values: [] }
 const EDITS = new Set(['Edit', 'Write', 'NotebookEdit'])
@@ -101,7 +104,8 @@ const goUses = atom({ plugin: 'studio', key: 'goUses' } as const, {} as Record<s
 const goNames = atom({ plugin: 'studio', key: 'goNames' } as const, [] as string[], { shape: 'names-1' })
 const news = atom({ plugin: 'studio', key: 'news' } as const, NO_NEWS as News, { shape: 'news-2' })
 const projects = atom({ plugin: 'studio', key: 'projects' } as const, [] as string[], { shape: 'projects-1' })
-const progress = atom({ plugin: 'studio', key: 'progress' } as const, IDLE as Progress, { shape: 'progress-1' })
+const progress = atom({ plugin: 'studio', key: 'progress' } as const, IDLE as Progress, { shape: 'progress-2' })
+const creature = atom({ plugin: 'studio', key: 'creature' } as const, 'pip' as Creature)
 const pinned = atom({ plugin: 'studio', key: 'pinned' } as const, false)
 const under = atom({ plugin: 'studio', key: 'under' } as const, [] as { tail: string; short: string; trail: string }[], { shape: 'under-1' })
 
@@ -174,15 +178,16 @@ const startProgress = async (d: Dollar) => {
 }
 
 /** The turn ended: the result stays for a moment, then the strip leaves. */
-const endProgress = async (d: Dollar, isAnswered: boolean) => {
+const endProgress = async (d: Dollar, isAnswered: boolean, edited: number, tests: Tests) => {
   stopProgressTimers()
 
   if ((await read(d, progress)).state !== 'working') {
     return
   }
   const now = await d.clock.now()
-  await update(d, progress, p => ({ ...p, now, state: isAnswered ? ('done' as const) : ('stopped' as const) }))
-  lingerTimer = d.clock.after(LINGER_MS, () => void update(d, progress, () => IDLE).catch(() => undefined))
+  await update(d, progress, p => ({ ...p, now, files: edited, tests, state: isAnswered ? ('done' as const) : ('stopped' as const) }))
+  // a big task's card opens by itself, so it stays a little longer
+  lingerTimer = d.clock.after(isBig(await read(d, progress)) ? LINGER_MS + 10_000 : LINGER_MS, () => void update(d, progress, () => IDLE).catch(() => undefined))
 }
 
 const noteAction = async (d: Dollar, tool: string, command: string) => {
@@ -190,6 +195,11 @@ const noteAction = async (d: Dollar, tool: string, command: string) => {
     const now = await d.clock.now()
     await update(d, progress, p => ({ ...withAction(p, kindOf(tool, isTestCommand(command))), now }))
   }
+}
+
+const pickCreature = async (d: Dollar, id: Creature) => {
+  await update(d, creature, () => id)
+  await d.store.set('creature', id)
 }
 
 const saveTodos = async (d: Dollar, list: Todo[]) => {
@@ -467,6 +477,7 @@ export const register: Register = on => {
       ['breaks', 'Switch the stretch reminder on or off'],
       ['go', 'Launcher: every tool in one searchable panel'],
       ['whatsnew', "What's new, from your commits: /whatsnew [folder] [7d | 30]"],
+      ['creature', 'Choose your creature: /creature [cat | fox | axolotl | robot | dragon | pip]'],
     ] as const) {
       await $.command.register({ name, description }).catch(() => undefined)
     }
@@ -491,6 +502,8 @@ export const register: Register = on => {
     await syncBreaks($).catch(() => undefined)
     stopProgressTimers()
     await update($, progress, () => IDLE)
+    const kept = await $.store.get('creature').catch(() => undefined)
+    await update($, creature, () => creatureOf(kept))
     const built = (await $.store.get(`city:${project}`).catch(() => undefined)) as Building[] | undefined
     await update($, city, () => (Array.isArray(built) ? built.slice(-24) : []))
     focusTimer?.cancel()
@@ -651,7 +664,7 @@ export const register: Register = on => {
     if (e.agentId !== undefined) {
       return next(e)
     }
-    await endProgress($, e.reason === 'answer').catch(() => undefined)
+    await endProgress($, e.reason === 'answer', turnFiles.size, turnTests).catch(() => undefined)
 
     if ((await read($, mood)) === 'watching') {
       await setMood($, 'asleep')
@@ -736,7 +749,10 @@ export const register: Register = on => {
     const view = viewOf(run, await read($, cards))
     const line = lineOf(view)
     const isPinned = await read($, pinned)
-    const card = cardSvg(view, width)
+    const isFinish = isBig(run)
+    const card = isFinish ? finishSvg(run, width, await isOn($, 'fireworks')) : cardSvg(view, width)
+    const isOpen = isPinned || isFinish
+    const kind = await read($, creature)
     const ring = ringSvg(view.share)
     const strip = barSvgOf(view.parts, width)
     const said = `${line.main}, ${line.side}`
@@ -747,8 +763,8 @@ export const register: Register = on => {
         {isRunning && (
           <Box key="progress" flexDirection="column">
             {/* the card sits above the strip, so the strip stays under the pointer when it opens */}
-            <Box display={isPinned ? 'flex' : 'none'} {...(isPinned ? {} : { hover: { display: 'flex' as const } })}>
-              <Svg source={card.source} alt={said} width={card.width} height={card.height} />
+            <Box display={isOpen ? 'flex' : 'none'} {...(isOpen ? {} : { hover: { display: 'flex' as const } })}>
+              <Svg source={card.source} alt={said} width={card.width} height={card.height} isInteractive={isFinish} />
             </Box>
             <Box gap="sm" alignItems="center">
               <Svg source={ring.source} alt={`${view.done} of ${view.total} steps`} width={ring.width} height={ring.height} />
@@ -761,11 +777,48 @@ export const register: Register = on => {
           </Box>
         )}
         <Box gap="sm" alignItems="center">
-          {hasPet && <Svg source={petSvg(now, true)} alt={SAYS[now]} width={66} height={52} isInteractive />}
+          {hasPet && <Svg source={petSvg(now, true, kind)} alt={SAYS[now]} width={66} height={52} isInteractive />}
           {hasPet && <Text dimColor>{SAYS[now]}</Text>}
           {clockText !== '' && <Text weight="semibold">{clockText}</Text>}
           <Button key="band-go" label="All tools" onPress={() => openGo($)} />
         </Box>
+      </Box>
+    )
+  })
+
+  on('command.run', { command: 'creature' }, async ($, e) => {
+    const wanted = e.args.trim().toLowerCase()
+
+    if (wanted === '') {
+      await $.ui.open({ id: CREATURE_PANE, title: 'Creature' })
+
+      return { text: 'Pick your creature in the panel.' }
+    }
+    const found = CREATURES.find(c => c.id === wanted)
+
+    if (found === undefined) {
+      return { text: `Choose one of: ${CREATURES.map(c => c.id).join(', ')}.` }
+    }
+    await pickCreature($, found.id)
+
+    return { text: `${found.name} it is.` }
+  })
+
+  on('ui.render', { component: 'Pane', requestId: CREATURE_PANE }, async ($, e) => {
+    const ui = $.ui.resolve(e)
+    const { Box, Text, Button } = ui
+    const Svg = e.surface === 'desktop' ? (ui as ElementTable<'desktop'>).Svg : undefined
+    const chosen = await read($, creature)
+
+    return (
+      <Box flexDirection="column" padding="sm" gap="sm">
+        {CREATURES.map(c => (
+          <Box gap="md" alignItems="center">
+            {Svg !== undefined && <Svg source={petSvg('happy', true, c.id)} alt={c.name} width={99} height={78} isInteractive />}
+            <Button key={`creature-${c.id}`} label={c.id === chosen ? `${c.name} (yours)` : c.name} {...(c.id === chosen ? { variant: 'primary' as const } : {})} onPress={() => pickCreature($, c.id)} />
+          </Box>
+        ))}
+        <Text dimColor>The one you pick sits above the message box.</Text>
       </Box>
     )
   })

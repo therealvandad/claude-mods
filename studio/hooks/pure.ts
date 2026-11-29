@@ -1,6 +1,9 @@
 // What studio decides without the engine: task steps, edit comparisons, what a command touched,
 // the whiteboard drawing and the creature.
 
+import { partsOf } from './creatures'
+import type { Creature } from './creatures'
+
 export type Feature = { id: string; label: string }
 
 export const FEATURES: readonly Feature[] = [
@@ -19,6 +22,7 @@ export const FEATURES: readonly Feature[] = [
   { id: 'garden', label: 'Task garden' },
   { id: 'banners', label: 'Moving panel banners' },
   { id: 'progress', label: 'Progress strip above the message box (hover for the card)' },
+  { id: 'fireworks', label: 'Fireworks on the finish card of big tasks' },
 ]
 
 export const DEFAULT_OFF: readonly string[] = ['summary', 'breaks']
@@ -288,8 +292,8 @@ export const SAYS: Record<Mood, string> = {
   sad: 'Pip saw something fail',
 }
 
-export const petSvg = (mood: Mood, isMoving: boolean): string => {
-  const body = mood === 'happy' ? '#4fd6a0' : mood === 'sad' ? '#ff8f7f' : mood === 'watching' ? '#7fb6ff' : '#9d8cff'
+export const petSvg = (mood: Mood, isMoving: boolean, kind: Creature = 'pip'): string => {
+  const look = partsOf(kind, mood)
   const eyes =
     mood === 'asleep'
       ? '<path d="M17 25q4 3 8 0M33 25q4 3 8 0" stroke="#1a1a2e" stroke-width="2.4" fill="none" stroke-linecap="round"/>'
@@ -302,7 +306,7 @@ export const petSvg = (mood: Mood, isMoving: boolean): string => {
     ? `<style>.b{animation:b ${mood === 'watching' ? 1.6 : mood === 'happy' ? 0.9 : 3.6}s ease-in-out infinite}@keyframes b{50%{transform:translateY(${mood === 'happy' ? -6 : -2.5}px)}}.eyes{animation:look 4s ease-in-out infinite}@keyframes look{40%{transform:translateX(2.5px)}70%{transform:translateX(-2.5px)}}.z{animation:z 3s ease-in-out infinite}@keyframes z{50%{opacity:0.2}}@media (prefers-reduced-motion:reduce){.b,.eyes,.z{animation:none}}</style>`
     : ''
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 66 52" width="66" height="52">${motion}<g class="b"><path d="M6 34C6 14 16 6 29 6s23 8 23 28c0 10-8 14-23 14S6 44 6 34Z" fill="${body}"/>${eyes}<path d="${mouth}" stroke="#1a1a2e" stroke-width="2.4" fill="none" stroke-linecap="round"/></g>${extra}</svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 66 52" width="66" height="52">${motion}<g class="b">${look.behind}${look.body}${look.over}${eyes}<path d="${mouth}" stroke="#1a1a2e" stroke-width="2.4" fill="none" stroke-linecap="round"/></g>${extra}</svg>`
 }
 
 export const isTestCommand = (command: string): boolean =>

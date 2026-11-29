@@ -97,7 +97,8 @@ test('the strip follows the task list, hides the card until hover, and pins on c
   await call($, 'mcp__ccd_turn__wrap_up')
   await $.turn.complete(done('answer'))
   expect(await words(ui)).toContain('Done')
-  await clock.advance(21_000)
+  // over a minute long, so the finish card stays 30 seconds
+  await clock.advance(31_000)
   expect(await ui.find({ key: 'progress' })).toBeUndefined()
   await ui.unmount()
 })

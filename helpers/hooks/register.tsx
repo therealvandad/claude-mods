@@ -27,6 +27,7 @@ import {
   summaryLines,
   tailOf,
   usual,
+  needsYou,
 } from './pure'
 import type { Change, Footer, Shortcut, Step } from './pure'
 import { addedByFile, expand, joinDir, privateIn, uploadsOf } from './upload'
@@ -361,12 +362,18 @@ const restoreDraft = (d: Dollar, text: string) => {
   })
 }
 
+/** Both sounds, one after the other, so they can be told apart and checked. */
+const playSounds = async (d: Dollar) => {
+  await d.audio.play({ asset: 'sounds/done.wav' }).catch(() => d.ui.toast('This app did not play the sound.'))
+  d.clock.after(1200, () => void d.audio.play({ asset: 'sounds/needs.wav' }).catch(() => undefined))
+}
+
 // Presets never switch a guard off: Calm only hides the extra lines and sounds.
 const applyPreset = async (d: Dollar, name: string) => {
   const how = await read(d, show)
 
   if (name === 'calm') {
-    await setShow(d, { quiet: false, off: [...new Set([...how.off, 'footer', 'question', 'summary', 'sound', 'usual', 'tomorrow'])] })
+    await setShow(d, { quiet: false, off: [...new Set([...how.off, 'footer', 'question', 'summary', 'sound', 'needs', 'usual', 'tomorrow'])] })
   } else if (name === 'careful' || name === 'everything') {
     await setShow(d, { quiet: false, off: [] })
   }
@@ -389,6 +396,7 @@ export const register: Register = (on, options) => {
     const rows = [
       Row('hp-quiet', 'Quiet mode', how.quiet ? 'On' : 'Off', () => toggleQuiet($)),
       ...FEATURES.map(f => Row(`hp-${f.id}`, f.label, setOff.includes(f.id) || !isOn(how, f.id) ? 'Off' : 'On', () => toggle($, f.id))),
+      Row('hp-play', 'Hear the done and needs-you sounds', 'Play', () => playSounds($)),
     ].filter(Boolean)
 
     return (
@@ -423,7 +431,7 @@ export const register: Register = (on, options) => {
 
   on('session.start', async ($, e, next) => {
     for (const [name, description] of [
-      ['helpers', 'Helpers: switches, changes, steps and notes. /helpers allow-commit or allow-upload lets one held one through'],
+      ['helpers', 'Helpers: switches, changes, steps and notes. /helpers allow-commit or allow-upload lets one held one through. /helpers sounds plays them'],
       ['changes', 'Files changed in the last turn, with diffs'],
       ['steps', "Claude's task list with how long each step took"],
       ['mynotes', 'Replies you saved as notes'],
@@ -554,6 +562,11 @@ export const register: Register = (on, options) => {
       if (typical !== null && id !== '') {
         await update($, usualFor, m => ({ ...m, [id]: typical }))
       }
+    }
+
+    // not waited for, so the question is not held back while the tone plays
+    if (e.agentId === undefined && needsYou(e.tool, input) && isShown(await read($, show), 'needs')) {
+      void $.audio.play({ asset: 'sounds/needs.wav' }).catch(() => undefined)
     }
     const ran = await next(e)
     const isFailed = ran.deny !== undefined || ran.isError === true
@@ -862,6 +875,11 @@ export const register: Register = (on, options) => {
       isUploadAllowed = true
 
       return { text: 'The next upload that holds something private will be let through, once.' }
+    }
+    if (e.args.trim() === 'sounds') {
+      void playSounds($)
+
+      return { text: 'Playing the done sound, then the needs-you tone.' }
     }
     await openTab($, 'switches')
 

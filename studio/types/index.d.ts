@@ -33,7 +33,10 @@ declare module 'claude-code' {
         actions: number
         isPlanned: boolean
         parts: { kind: 'read' | 'edit' | 'run' | 'test' | 'other'; n: number }[]
+        files: number
+        tests: 'passed' | 'failed' | 'none'
       }>
+      creature: 'pip' | 'cat' | 'fox' | 'axolotl' | 'robot' | 'dragon'
       pinned: boolean
       under: Shaped<{ tail: string; short: string; trail: string }[]>
     }

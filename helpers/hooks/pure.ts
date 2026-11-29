@@ -10,6 +10,7 @@ export const FEATURES: readonly Feature[] = [
   { id: 'uploadguard', label: 'Check uploads for private things' },
   { id: 'usual', label: 'Usual time on slow commands' },
   { id: 'sound', label: 'Sound after long tasks' },
+  { id: 'needs', label: 'Tone when Claude needs you' },
   { id: 'footer', label: 'Time and cost under replies' },
   { id: 'summary', label: 'Welcome-back summary' },
   { id: 'question', label: "Highlight Claude's questions" },
@@ -25,6 +26,10 @@ const oneLine = (s: string, max: number) => {
 
   return t.length > max ? `${t.slice(0, max - 1)}…` : t
 }
+
+/** A question, a plan to approve, or a wrap-up that says work has stopped until the person answers. */
+export const needsYou = (tool: string, input: Record<string, unknown>): boolean =>
+  tool === 'AskUserQuestion' || tool === 'ExitPlanMode' || (tool === 'mcp__ccd_turn__wrap_up' && input.blocked === true)
 
 export const baseName = (path: string): string => path.split(/[\\/]/).filter(Boolean).pop() ?? path
 

@@ -345,3 +345,20 @@ test('the manager search box and Calm preset reach this mod, and Calm keeps the 
   expect(w.saved.off).not.toContain('commitguard')
   await ui.unmount()
 })
+
+test('a tone plays only when Claude is waiting for the person', async ($, on) => {
+  const w = world(on)
+  await $.session.start({ cwd: '/work/demo', surface: 'desktop', isInteractive: true } as any)
+  const call = (tool: string, input: Record<string, unknown> = {}) => $.tool.call({ tool, tool_use_id: 'n', ...input } as any)
+
+  await call('Read', { file_path: '/work/demo/a.ts' })
+  await call('mcp__ccd_turn__wrap_up', { recap: 'done' })
+  expect(w.played).toEqual([])
+  await call('AskUserQuestion', { questions: [] })
+  await call('mcp__ccd_turn__wrap_up', { recap: 'waiting', blocked: true })
+  expect(w.played.filter(x => x.includes('needs.wav')).length).toBe(2)
+
+  await $.command.run({ command: 'quietmode', args: 'on' } as any)
+  await call('AskUserQuestion', { questions: [] })
+  expect(w.played.length).toBe(2)
+})
