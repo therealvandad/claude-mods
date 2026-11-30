@@ -2387,7 +2387,7 @@ export const CATALOG: readonly CatalogMod[] = [
   },
   {
     "name": "mod-manager",
-    "version": "0.34.0",
+    "version": "0.35.0",
     "description": "Front door for a collection of mods and other Claude plugins: catalog, installed list, bundles, remote update check, and install/enable/disable/update/uninstall command lines you can copy or run after a two-step confirm; a Features tab turns each mod's pop-up…",
     "help": "mm",
     "helpDesc": "Mod manager: open the pane and list every command",
@@ -3388,7 +3388,7 @@ export const CATALOG: readonly CatalogMod[] = [
   },
   {
     "name": "studio",
-    "version": "0.23.0",
+    "version": "0.24.0",
     "description": "A whiteboard Claude can draw on, a creature above the message box, a task board, before and after views, a note of installs, deletes and websites, a morning briefing and optional reply summaries",
     "help": "studio",
     "helpDesc": "Task board, before and after, what changed, briefing",
@@ -3491,6 +3491,14 @@ export const CATALOG: readonly CatalogMod[] = [
       {
         "name": "roll",
         "desc": "Roll dice: /roll 2d6"
+      },
+      {
+        "name": "present",
+        "desc": "The latest long reply, one section at a time, in large text"
+      },
+      {
+        "name": "starred",
+        "desc": "Replies you starred"
       }
     ],
     "features": []

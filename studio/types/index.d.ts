@@ -72,6 +72,11 @@ declare module 'claude-code' {
       moments: Shaped<Record<string, { kind: 'commit' | 'push' | 'squash' | 'tests' | 'step' | 'created' | 'deleted' | 'crash'; at: number; note: string; n: number }>>
       levelUp: Shaped<{ level: number; title: string; at: number }>
       goodbye: boolean
+      collapsed: Shaped<string[]>
+      starred: Shaped<{ key: string; title: string; text: string; at: number }[]>
+      presenting: Shaped<{ title: string; sections: { title: string; body: string }[]; at: number }>
+      lastLong: string
+      tocOpen: Shaped<string[]>
       gamesTab: 'snake' | '2048' | 'shooter' | 'farm' | 'wheel' | 'dice' | 'guess'
       bests: Shaped<{ tiles: number; shooter: number }>
       fails: Shaped<string[]>

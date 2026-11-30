@@ -60,6 +60,8 @@ import { commitMessage, commitSvg, crashSvg, createdSvg, deletedBy, deletedSvg, 
 import type { Moment } from './moments'
 import { BUCKETS, bucketOf, buyPlot, choicesOf, DEFAULT_CHOICES, diceOf, farmOf, farmSvg, growFarm, GUESS_WINDOW_MS, guessScoreOf, harvest, NEW_FARM, NO_GUESSES, plotPrice, FARM_MAX, RIPE, rollSvg, rollText, scoreGuess, wheelSvg } from './games'
 import type { Bucket, Farm, GuessScore, Roll } from './games'
+import { ageOf, choicesIn, headingsOf, headlineOf, LONG_WORDS, readMinutes, sectionsOf, starredOf, STARS_KEPT, wordCount } from './replies'
+import type { Section, Starred } from './replies'
 import type { Hat } from './hats'
 import type { Building, Card, Chart, Compared, Drawing, Mood, Todo, Touched } from './pure'
 
@@ -145,6 +147,13 @@ const guessScore = atom({ plugin: 'studio', key: 'guessScore' } as const, NO_GUE
 const GAMES_PANE = 'studio-games'
 // a fresh spin or roll moves; drawn again later, it is shown where it stopped
 const FRESH_GAME_MS = 4000
+const collapsed = atom({ plugin: 'studio', key: 'collapsed' } as const, [] as string[], { shape: 'collapsed-1' })
+const starred = atom({ plugin: 'studio', key: 'starred' } as const, [] as Starred[], { shape: 'starred-1' })
+const presenting = atom({ plugin: 'studio', key: 'presenting' } as const, { title: '', sections: [] as Section[], at: 0 }, { shape: 'present-1' })
+const tocOpen = atom({ plugin: 'studio', key: 'tocOpen' } as const, [] as string[], { shape: 'toc-1' })
+const lastLong = atom({ plugin: 'studio', key: 'lastLong' } as const, '')
+const PRESENT_PANE = 'studio-present'
+const STARRED_PANE = 'studio-starred'
 const goodbye = atom({ plugin: 'studio', key: 'goodbye' } as const, false)
 const ranks = atom({ plugin: 'studio', key: 'ranks' } as const, [] as string[], { shape: 'ranks-1' })
 const TROPHY_TABS = [
@@ -530,6 +539,32 @@ const throwDice = async (d: Dollar, kind: 'coin' | 'dice', count = 1, sides = 6)
   return r
 }
 
+// a choice goes into the message box for the person to send; a draft already there is kept
+const fillChoice = async (d: Dollar, text: string) => {
+  const draft = await d.prompt.read().then(box => box.text).catch(() => '')
+  await d.prompt.fill(draft.trim() === '' ? { text, mode: 'replace' } : { text: `\n${text}`, mode: 'append' })
+}
+
+const present = async (d: Dollar, text: string, at = 0) => {
+  const sections = sectionsOf(text)
+  await update(d, presenting, () => ({ title: headlineOf(text), sections, at: Math.max(0, Math.min(at, sections.length - 1)) }))
+  await d.ui.open({ id: PRESENT_PANE, title: 'Present' })
+}
+
+const toggleStar = async (d: Dollar, key: string, text: string) => {
+  const kept = starredOf(await d.store.get('starred'))
+  const now = await d.clock.now()
+  const next = kept.some(s => s.key === key) ? kept.filter(s => s.key !== key) : [...kept, { key, title: headlineOf(text), text: text.slice(0, 20_000), at: now }].slice(-STARS_KEPT)
+  await update(d, starred, () => next)
+  await d.store.set('starred', next)
+}
+
+const openStarred = async (d: Dollar) => {
+  const kept = starredOf(await d.store.get('starred'))
+  await update(d, starred, () => kept)
+  await d.ui.open({ id: STARRED_PANE, title: 'Starred replies' })
+}
+
 const openTrophies = async (d: Dollar) => {
   await loadTally(d)
   await d.ui.open({ id: TROPHY_PANE, title: 'Trophies' })
@@ -847,6 +882,8 @@ export const register: Register = on => {
       ['whatsnew', "What's new, from your commits: /whatsnew [folder] [7d | 30]"],
       ['creature', 'Your creature: /creature [cat | fox | axolotl | robot | dragon | pip | pet | name <new name>]'],
       ['goodbye', "A goodbye card with today's totals"],
+      ['present', 'The latest long reply, one section at a time, in large text'],
+      ['starred', 'Replies you starred'],
       ['games', 'Games while Claude works: Snake, 2048, a bug shooter, an idle farm, a spin wheel, coin and dice, guess the time'],
       ['spin', 'Spin a wheel: /spin a, b, c (your open to-dos when none are given)'],
       ['flip', 'Flip a coin'],
@@ -881,6 +918,9 @@ export const register: Register = on => {
     petTimer?.cancel()
     await loadFriend($).catch(() => undefined)
     await loadTally($).catch(() => undefined)
+    await update($, starred, () => [])
+    const stars = starredOf(await $.store.get('starred').catch(() => undefined))
+    await update($, starred, () => stars)
     await update($, trophy, () => false)
     const built = cityOf(await $.store.get(`city:${project}`).catch(() => undefined))
     await update($, city, () => built)
@@ -1091,7 +1131,7 @@ export const register: Register = on => {
 
       if (isPlanTool(e.tool) && e.agentId === undefined) {
         await update($, cards, () => moved)
-        const finished = moved.filter(c => c.status === 'completed' && had.find(h => h.label === c.label)?.status !== 'completed')
+        const finished = moved.filter(c => c.status === 'completed' && had.find(was => was.label === c.label)?.status !== 'completed')
 
         // wrap_up closes every step at once; that is the end of the task, not a step done
         if (finished.length > 0 && e.tool !== 'mcp__ccd_turn__wrap_up' && e.tool_use_id !== undefined && (await isOn($, 'moments'))) {
@@ -1139,6 +1179,10 @@ export const register: Register = on => {
     }
     turnMs = e.durationMs
     turnWords = wordsIn(e.answer)
+
+    if (wordCount(e.answer) >= LONG_WORDS) {
+      await update($, lastLong, () => e.answer.slice(0, 40_000))
+    }
     await scoreTheGuess($, e.durationMs).catch(() => undefined)
     await countTask($).catch(() => undefined)
     const tail = tailOf(e.answer)
@@ -1168,21 +1212,64 @@ export const register: Register = on => {
     const found = tail === '' ? undefined : [...(await read($, under))].reverse().find(u => u.tail === tail)
     const said = warningsIn(e.props.text)
     const warnings = said.length > 0 && (await isOn($, 'warnings')) ? said : []
+    const hasExtras = await isOn($, 'replies')
+    const words = hasExtras ? wordCount(e.props.text) : 0
+    const isLong = words >= LONG_WORDS
+    const choices = hasExtras ? choicesIn(e.props.text) : []
 
-    if (found === undefined && warnings.length === 0) {
+    if (found === undefined && warnings.length === 0 && !isLong && choices.length === 0) {
       return next(e)
     }
-    const { Box, Text } = $.ui.resolve(e)
+    const { Box, Text, Button } = $.ui.resolve(e)
+    const key = keyOf(e.props.text)
+    const isCollapsed = isLong && (await read($, collapsed)).includes(key)
+    const isStarred = isLong && (await read($, starred)).some(s => s.key === key)
+    const headings = isLong ? headingsOf(e.props.text) : []
+    const isTocOpen = headings.length >= 3 && (await read($, tocOpen)).includes(key)
+    const text = e.props.text
 
     return (
       <Box flexDirection="column">
+        {isLong && (
+          <Box key={`reply-head-${key}`} gap="xs" alignItems="center" flexWrap="wrap">
+            <Text dimColor>{`${readMinutes(words)} min read · ${words} words`}</Text>
+            <Button key={`reply-star-${key}`} label={isStarred ? 'Starred' : 'Star'} {...(isStarred ? { variant: 'primary' as const } : {})} onPress={() => toggleStar($, key, text)} />
+            <Button key={`reply-fold-${key}`} label={isCollapsed ? 'Expand' : 'Collapse'} onPress={() => update($, collapsed, list => (list.includes(key) ? list.filter(x => x !== key) : [...list, key].slice(-200)))} />
+            {headings.length >= 3 && <Button key={`reply-contents-${key}`} label={isTocOpen ? 'Hide contents' : 'Contents'} onPress={() => update($, tocOpen, list => (list.includes(key) ? list.filter(x => x !== key) : [...list, key].slice(-100)))} />}
+            <Button key={`reply-present-${key}`} label="Present" onPress={() => present($, text)} />
+          </Box>
+        )}
+        {isLong && !isCollapsed && isTocOpen && (
+          <Box key={`reply-toc-${key}`} gap="xs" flexWrap="wrap" alignItems="center">
+            <Text dimColor>Contents:</Text>
+            {headings.map((heading, i) => (
+              <Button key={`reply-toc-${key}-${i}`} label={`${i + 1}. ${heading}`} plain onPress={() => present($, text, sectionsOf(text).findIndex(s => s.title === heading))} />
+            ))}
+          </Box>
+        )}
         {warnings.map(w => (
           <Box borderStyle="round" borderColor="warning" paddingX="sm">
             <Text color="warning" weight="semibold">{`⚠ ${w}`}</Text>
           </Box>
         ))}
         {found !== undefined && found.short !== '' && <Text weight="semibold">In short: {found.short}</Text>}
-        {await next(e)}
+        {isCollapsed ? (
+          <Box key={`reply-folded-${key}`} flexDirection="column" gap="xs">
+            <Text weight="semibold">{`${headlineOf(text)} · ${words} words hidden`}</Text>
+            <Box>
+              <Button key={`reply-unfold-${key}`} label="Show the whole reply" onPress={() => update($, collapsed, list => list.filter(x => x !== key))} />
+            </Box>
+          </Box>
+        ) : (
+          await next(e)
+        )}
+        {choices.length > 0 && (
+          <Box key={`reply-choices-${key}`} gap="xs" flexWrap="wrap">
+            {choices.map((c, i) => (
+              <Button key={`reply-choice-${key}-${i}`} label={c} {...(i === 0 ? { variant: 'primary' as const } : {})} onPress={() => fillChoice($, c)} />
+            ))}
+          </Box>
+        )}
         {found !== undefined && found.trail !== '' && <Text dimColor>This turn {found.trail}</Text>}
       </Box>
     )
@@ -1511,6 +1598,79 @@ export const register: Register = on => {
           ))}
         </Box>
         {body as never}
+      </Box>
+    )
+  })
+
+  on('command.run', { command: 'present' }, async $ => {
+    const text = await read($, lastLong)
+
+    if (text === '') {
+      return { text: 'No long reply in this chat yet. Long replies get a Present button too.' }
+    }
+    await present($, text)
+
+    return { text: 'Presenting the latest long reply.' }
+  })
+
+  on('command.run', { command: 'starred' }, async $ => {
+    await openStarred($)
+    const n = (await read($, starred)).length
+
+    return { text: n === 0 ? 'No starred replies yet. Long replies have a Star button.' : `${n} starred ${n === 1 ? 'reply' : 'replies'}.` }
+  })
+
+  on('ui.render', { component: 'Pane', requestId: PRESENT_PANE }, async ($, e) => {
+    const { Box, Text, Button } = $.ui.resolve(e)
+    const p = await read($, presenting)
+    const part = p.sections[p.at]
+
+    if (part === undefined) {
+      return <Text dimColor>Nothing to present. Press Present on a long reply, or type /present.</Text>
+    }
+    const isCode = (line: string) => /^\s{4}|^\s*```/.test(line)
+
+    return (
+      <Box flexDirection="column" padding="md" gap="md">
+        <Text dimColor>{`${p.title} · section ${p.at + 1} of ${p.sections.length}`}</Text>
+        {part.title !== '' && (
+          <Text size="title" weight="bold">
+            {part.title}
+          </Text>
+        )}
+        <Box flexDirection="column" gap="sm">
+          {part.body
+            .split('\n')
+            .filter(line => line.trim() !== '' && !/^\s*```/.test(line))
+            .slice(0, 60)
+            .map(line => (isCode(line) ? <Text mono>{line}</Text> : <Text size="heading">{line.replace(/\*\*([^*]+)\*\*/g, '$1').replace(/^#+\s*/, '')}</Text>))}
+        </Box>
+        <Box gap="sm">
+          <Button key="present-back" label="Back" onPress={() => update($, presenting, x => ({ ...x, at: Math.max(0, x.at - 1) }))} />
+          <Button key="present-next" label="Next" variant="primary" onPress={() => update($, presenting, x => ({ ...x, at: Math.min(x.sections.length - 1, x.at + 1) }))} />
+        </Box>
+      </Box>
+    )
+  })
+
+  on('ui.render', { component: 'Pane', requestId: STARRED_PANE }, async ($, e) => {
+    const { Box, Text, Button } = $.ui.resolve(e)
+    const list = [...(await read($, starred))].reverse()
+    const now = await $.clock.now()
+
+    return (
+      <Box flexDirection="column" padding="sm" gap="sm">
+        {list.length === 0 && <Text dimColor>Long replies have a Star button. Starred ones are kept here, on this computer.</Text>}
+        {list.map(s => (
+          <Box flexDirection="column" gap="xs">
+            <Text weight="bold">{`★ ${s.title}`}</Text>
+            <Text dimColor>{`${ageOf(s.at, now)} · ${wordCount(s.text)} words`}</Text>
+            <Box gap="xs">
+              <Button key={`starred-read-${s.key}`} label="Present" onPress={() => present($, s.text)} />
+              <Button key={`starred-remove-${s.key}`} label="Remove" onPress={() => toggleStar($, s.key, s.text)} />
+            </Box>
+          </Box>
+        ))}
       </Box>
     )
   })

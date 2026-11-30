@@ -21,7 +21,7 @@ Start with the set below. `cockpit` needs `motion` and `settings`; install those
 | `cockpit` | One tabbed cockpit pane (overview, tool timeline, files, todo, history, errors, links, palette) plus a git/spend band, forecasts, shelves and pins | 111 |
 | `helpers` | Quiet helpers: plain-words approvals, delete preview, secret, commit and upload guards, changes and steps panels, time and cost under replies, welcome-back summary, right-click extras, notes and /quietmode | 30 |
 | `sidekick` | Claim checker, loose ends, standing rules, prompt queue, daily summary, project card, running servers, file rewind, sensitive-file and branch warnings, right-click teach and prove | 8 |
-| `studio` | A whiteboard Claude can draw on, a creature above the message box, a task board, before and after views, a note of installs, deletes and websites, a morning briefing and optional reply summaries | 83 |
+| `studio` | A whiteboard Claude can draw on, a creature above the message box, a task board, before and after views, a note of installs, deletes and websites, a morning briefing and optional reply summaries | 87 |
 | `motion` | Calm motion for the interface: eased gauges, number tickers, status typing and pulse, tool-row shimmer and check pops, spring timer ring, idle breathing, test celebration, and a /motion on\|off switch | 26 |
 | `settings` | Shared look-and-feel settings (accent, density, icons, preset) that other mods can read; /cfg to change them | 46 |
 | `mod-manager` | Front door for a collection of mods and other Claude plugins: catalog, installed list, bundles, remote update check, and install/enable/disable/update/uninstall command lines you can copy or run after a two-step confirm | 108 |
@@ -92,6 +92,8 @@ Start with the set below. `cockpit` needs `motion` and `settings`; install those
 - Every panel shares one look: the same ground, cards, accent stripe, type sizes and width
 - Moments under tool rows that play once: a stamp on a commit, a paper plane on a push, a squashed bug when failing tests go green, floating +1s with the count when tests pass, a checkmark for a finished step, sparkles on a new file, a file breaking apart when deleted and a lightning flash when a command fails; plus a level-up card above the message box (switch: "Moments under tool rows")
 - `/goodbye`: a card with your creature waving and today's tasks, files, passing test runs and streak
+- Reply extras: long replies show their reading time with Star (`/starred` lists them), Collapse, Contents and Present (`/present`: one section at a time in large text); bold choices in a closing question become buttons that fill the message box (switch: "Reply extras")
+
 - `/games`: Snake and 2048 played with the arrow keys, a bug shooter whose enemies are commands that failed, an idle farm that grows with every tool call Claude makes (harvest for coins, buy more plots), a hidden secret for those who know the famous code,
  a spin wheel that picks from your open to-dos or `/spin a, b, c`, coin and dice (`/flip`, `/roll 2d6`), and guess how long a task takes from buttons on the progress strip, scored when it ends (switch: "Guess how long a task takes")
 
@@ -155,7 +157,7 @@ These are extras. Many overlap, and installing them all at once makes the app cl
 ## Status
 
 - Built and tested on macOS with Claude Code 2.1.330. Other systems are untested.
-- 2394 automated tests across 49 mods pass; 2 mods have no tests. Tests do not paint the screen, so a passing mod can still look wrong in the app.
+- 2398 automated tests across 49 mods pass; 2 mods have no tests. Tests do not paint the screen, so a passing mod can still look wrong in the app.
 - The safety mods (`tool-guard`, `safety-pro`, `controls`, `control-kit`) and the guards in `helpers` are aids, **not a security boundary**. Do not rely on them to stop a harmful command.
 - The marketplace is named `local-mods`.
 
