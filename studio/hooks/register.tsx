@@ -54,6 +54,8 @@ import { badgesOf, dayNumber, gained, levelOf, NOTHING_YET, record, runNow, save
 import type { Saved } from './badges'
 import { advance, challengeOf, DAILY, isCommitCommand, isDocsPath, NO_QUESTS, profileSvg, questsOf, questsSvg, recordsSvg, rolled, spanOf, titleOf } from './quests'
 import type { Quests } from './quests'
+import { addFinish, addTyped, busiestHour, dateOf, emptyStats, favouriteDay, hourName, inYear, moveOnShelf, shelfOf, SLIDES, statsOf, statsSvg, thousands, WEEKDAYS, wordsIn, yearSvg } from './stats'
+import type { ShelfMove, Stats } from './stats'
 import type { Hat } from './hats'
 import type { Building, Card, Chart, Compared, Drawing, Mood, Todo, Touched } from './pure'
 
@@ -119,12 +121,17 @@ const friend = atom({ plugin: 'studio', key: 'friend' } as const, { name: DEFAUL
 const pinned = atom({ plugin: 'studio', key: 'pinned' } as const, false)
 const tally = atom({ plugin: 'studio', key: 'tally' } as const, { tasks: 0, today: 0, saved: NOTHING_YET as Saved, quests: NO_QUESTS as Quests }, { shape: 'tally-2' })
 const trophy = atom({ plugin: 'studio', key: 'trophy' } as const, false)
-const trophyTab = atom({ plugin: 'studio', key: 'trophyTab' } as const, 'profile' as 'profile' | 'quests' | 'records' | 'badges')
+const trophyTab = atom({ plugin: 'studio', key: 'trophyTab' } as const, 'profile' as 'profile' | 'quests' | 'records' | 'badges' | 'stats' | 'year')
+const stats = atom({ plugin: 'studio', key: 'stats' } as const, emptyStats(0) as Stats, { shape: 'stats-1' })
+const shelf = atom({ plugin: 'studio', key: 'shelf' } as const, [] as string[], { shape: 'shelf-1' })
+const yearSlide = atom({ plugin: 'studio', key: 'yearSlide' } as const, 0)
 const TROPHY_TABS = [
   ['profile', 'Profile'],
   ['quests', 'Quests'],
   ['records', 'Records'],
   ['badges', 'Badges'],
+  ['stats', 'Stats'],
+  ['year', 'Year'],
 ] as const
 const under = atom({ plugin: 'studio', key: 'under' } as const, [] as { tail: string; short: string; trail: string }[], { shape: 'under-1' })
 
@@ -136,6 +143,7 @@ let turnTouched: Touched = NOTHING
 let turnFiles = new Set<string>()
 let turnTests: 'passed' | 'failed' | 'none' = 'none'
 let turnSawFailure = false
+let turnWords = 0
 // for the quests and records
 let turnCommitted = false
 let turnDocs = false
@@ -267,6 +275,27 @@ const loadTally = async (d: Dollar) => {
   const today = dayNumber(await d.clock.now())
   const quests = rolled(questsOf(await d.store.get('quests')), today)
   await update(d, tally, () => ({ tasks: typeof tasks === 'number' ? tasks : 0, today, saved, quests }))
+  const year = new Date(await d.clock.now()).getFullYear()
+  const kept = inYear(statsOf(await d.store.get('stats')), year)
+  await update(d, stats, () => kept)
+  const earned = badgesOf(typeof tasks === 'number' ? tasks : 0, saved).filter(b => b.isEarned).map(b => b.id)
+  const placed = shelfOf(await d.store.get('shelf'), earned)
+  await update(d, shelf, () => placed)
+}
+
+/** When the task finished, the streak this year and the words Claude wrote. */
+const countYear = async (d: Dollar, run: number) => {
+  const now = await d.clock.now()
+  const at = new Date(now)
+  const next = addFinish(statsOf(await d.store.get('stats')), { year: at.getFullYear(), hour: at.getHours(), weekday: at.getDay(), day: dayNumber(now), run, words: turnWords })
+  await d.store.set('stats', next)
+  await update(d, stats, () => next)
+}
+
+const setShelf = async (d: Dollar, id: string, move: ShelfMove) => {
+  const next = moveOnShelf(await read(d, shelf), id, move)
+  await update(d, shelf, () => next)
+  await d.store.set('shelf', next)
 }
 
 /** Experience, the streak and the badges for the task that just finished. */
@@ -288,6 +317,7 @@ const scoreTask = async (d: Dollar, tasks: number) => {
   }
   await d.store.set('badges', saved)
   await update(d, tally, () => ({ tasks, today: day, saved, quests: quest.next }))
+  await countYear(d, saved.run).catch(() => undefined)
 
   if (isHundred) {
     await update(d, trophy, () => true)
@@ -613,7 +643,7 @@ export const register: Register = on => {
       ['go', 'Launcher: every tool in one searchable panel'],
       ['whatsnew', "What's new, from your commits: /whatsnew [folder] [7d | 30]"],
       ['creature', 'Your creature: /creature [cat | fox | axolotl | robot | dragon | pip | pet | name <new name>]'],
-      ['trophies', 'Profile card, daily quests, records and badges'],
+      ['trophies', 'Profile card, quests, records, badges, stats and your year'],
     ] as const) {
       await $.command.register({ name, description }).catch(() => undefined)
     }
@@ -657,6 +687,11 @@ export const register: Register = on => {
   on('prompt.submit', async ($, e, next) => {
     if (e.command === undefined && e.isMeta !== true && e.text.trim() !== '') {
       ask = safeAsk(e.text)
+      // only the count is kept, never the words
+      const year = new Date(await $.clock.now()).getFullYear()
+      const typed = addTyped(statsOf(await $.store.get('stats').catch(() => undefined)), year, wordsIn(e.text))
+      await $.store.set('stats', typed).catch(() => undefined)
+      await update($, stats, () => typed)
     }
 
     return next(e)
@@ -836,6 +871,7 @@ export const register: Register = on => {
       await $.store.set(`flowers:${project}`, count)
     }
     turnMs = e.durationMs
+    turnWords = wordsIn(e.answer)
     await countTask($).catch(() => undefined)
     const tail = tailOf(e.answer)
     const trail = (await isOn($, 'trail')) ? trailLine(turnTouched) : ''
@@ -988,17 +1024,31 @@ export const register: Register = on => {
     const level = levelOf(xpOf(tasks, saved))
     const hat = HATS.find(item => item.id === pal.hat)?.name ?? 'No hat'
     const week = challengeOf(quests)
+    const year = await read($, stats)
+    const slide = await read($, yearSlide)
+    const placed = await read($, shelf)
+    const onShelf = placed.map(id => badges.find(b => b.id === id && b.isEarned)).filter((b): b is (typeof badges)[number] => b !== undefined)
+    const top = busiestHour(year)
+    const fav = favouriteDay(year)
     const picture =
-      shown === 'quests'
+      shown === 'stats'
+        ? statsSvg(year, isMoving)
+        : shown === 'year'
+          ? yearSvg(year, slide, isMoving)
+          : shown === 'quests'
         ? questsSvg(quests, today, isMoving)
         : shown === 'records'
           ? recordsSvg(quests, saved, isMoving)
           : shown === 'badges'
             ? wallSvg(tasks, saved, today, isMoving)
-            : profileSvg({ tasks, today, saved, name: pal.name, hat, pet: petSvg('happy', isMoving, await read($, creature), pal.hat, false) }, isMoving)
+            : profileSvg({ tasks, today, saved, name: pal.name, hat, pet: petSvg('happy', isMoving, await read($, creature), pal.hat, false), shelf: onShelf }, isMoving)
     // the same facts in words, for screen readers and where drawings cannot show
     const said =
-      shown === 'quests'
+      shown === 'stats'
+        ? `This year: ${year.tasks} tasks. Busiest hour ${top === null ? 'not known yet' : hourName(top)}. Words: ${thousands(year.wordsYou)} by you, ${thousands(year.wordsClaude)} by Claude.`
+        : shown === 'year'
+          ? [`${year.tasks} tasks this year`, `longest streak ${year.bestRun} days${year.bestRun > 0 ? `, ${dateOf(year.bestFrom)} to ${dateOf(year.bestTo)}` : ''}`, `busiest hour ${top === null ? 'not known yet' : hourName(top)}`, `favourite day ${fav === null ? 'not known yet' : WEEKDAYS[fav]}`, `${thousands(year.wordsYou + year.wordsClaude)} words written`][((slide % SLIDES) + SLIDES) % SLIDES]!
+          : shown === 'quests'
         ? `Today: ${DAILY.map(d => `${d.label}, ${quests[d.id] ? 'done' : 'not yet'}`).join('; ')}. This week: ${week.label}, ${week.done} of ${week.goal}.`
         : shown === 'records'
           ? `Most tasks in a day ${quests.bestDay}, longest task ${spanOf(quests.longestMs)}, most files ${quests.mostFiles}, longest streak ${saved.best}.`
@@ -1016,6 +1066,33 @@ export const register: Register = on => {
         </Box>
         {Svg !== undefined && hundred !== null && <Svg source={hundred.source} alt="100 tasks finished" width={hundred.width} height={hundred.height} isInteractive={isMoving} />}
         {Svg !== undefined ? <Svg source={picture.source} alt={said} width={picture.width} height={picture.height} isInteractive={isMoving} /> : <Text>{said}</Text>}
+        {shown === 'year' && (
+          <Box gap="sm">
+            <Button key="year-back" label="Back" onPress={() => update($, yearSlide, n => (n + SLIDES - 1) % SLIDES)} />
+            <Button key="year-next" label="Next" variant="primary" onPress={() => update($, yearSlide, n => (n + 1) % SLIDES)} />
+          </Box>
+        )}
+        {shown === 'badges' && (
+          <Box flexDirection="column" gap="xs">
+            <Text weight="bold">{`Trophy shelf: ${placed.length} of 5 on your profile card`}</Text>
+            {badges.filter(b => b.isEarned).length === 0 && <Text dimColor>Earn a badge to put it on the shelf.</Text>}
+            {badges
+              .filter(b => b.isEarned)
+              .map(b => {
+                const at = placed.indexOf(b.id)
+
+                return (
+                  <Box gap="xs" alignItems="center" flexWrap="wrap">
+                    <Text>{at >= 0 ? `${at + 1}. ${b.name}` : b.name}</Text>
+                    {at < 0 && placed.length < 5 && <Button key={`shelf-put-${b.id}`} label="Put on shelf" onPress={() => setShelf($, b.id, 'put')} />}
+                    {at > 0 && <Button key={`shelf-left-${b.id}`} label="Move left" onPress={() => setShelf($, b.id, 'left')} />}
+                    {at >= 0 && at < placed.length - 1 && <Button key={`shelf-right-${b.id}`} label="Move right" onPress={() => setShelf($, b.id, 'right')} />}
+                    {at >= 0 && <Button key={`shelf-off-${b.id}`} label="Take off" onPress={() => setShelf($, b.id, 'off')} />}
+                  </Box>
+                )
+              })}
+          </Box>
+        )}
         <Text dimColor>XP: 10 a finished task, 5 more when its tests pass, 15 a quest, 100 for the weekly challenge.</Text>
       </Box>
     )

@@ -1,7 +1,8 @@
 // Daily quests, the weekly challenge, personal records and the profile card. No engine calls.
 
 import { badgesOf, enter, FONT, levelOf, levelStart, runNow, text, xpOf } from './badges'
-import type { Saved } from './badges'
+import type { Badge, Saved } from './badges'
+import { shelfRow } from './stats'
 import { BANNER_WIDTH, safe } from './look'
 import type { Picture } from './look'
 
@@ -161,11 +162,11 @@ const bar = (id: string, y: number, share: number, color: string, isMoving: bool
 
 const centered = (y: number, size: number, color: string, said: string, weight = '400') => text(BANNER_WIDTH / 2, y, size, color, said, `text-anchor="middle" font-weight="${weight}"`)
 
-export type Profile = { tasks: number; today: number; saved: Saved; name: string; hat: string; pet: string }
+export type Profile = { tasks: number; today: number; saved: Saved; name: string; hat: string; pet: string; shelf?: readonly Badge[] }
 
 /** The profile card: the creature, the title that comes with the level and the main counts. */
 export const profileSvg = (p: Profile, isMoving: boolean): Picture => {
-  const height = 340
+  const height = 404
   const xp = xpOf(p.tasks, p.saved)
   const level = levelOf(xp)
   const middle = BANNER_WIDTH / 2
@@ -191,6 +192,7 @@ export const profileSvg = (p: Profile, isMoving: boolean): Picture => {
     show(0.3, figure(70, p.tasks, p.tasks === 1 ? 'task' : 'tasks', '#4FF0C8')),
     show(0.4, figure(middle, runNow(p.saved, p.today), 'day streak', '#FFD36A')),
     show(0.5, figure(BANNER_WIDTH - 70, badgesOf(p.tasks, p.saved).filter(b => b.isEarned).length, 'badges', '#FF7FB0')),
+    show(0.6, shelfRow(p.shelf ?? [], 334)),
   ])
 }
 

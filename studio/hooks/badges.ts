@@ -147,6 +147,10 @@ export const text = (x: number, y: number, size: number, color: string, said: st
 const COLUMNS = 3
 const CELL = { width: 104, height: 92, gap: 8, left: 16, top: 178 }
 
+/** A badge's icon in its color, its 24-unit square placed at x, y and scaled. */
+export const badgeIcon = (icon: Icon, color: string, x: number, y: number, scale: number): string =>
+  `<g transform="translate(${x} ${y}) scale(${scale})" fill="${color}" stroke="${color}">${ICONS[icon]}</g>`
+
 const cellOf = (b: Badge, i: number, isMoving: boolean): string => {
   const x = CELL.left + (i % COLUMNS) * (CELL.width + CELL.gap)
   const y = CELL.top + Math.floor(i / COLUMNS) * (CELL.height + CELL.gap)

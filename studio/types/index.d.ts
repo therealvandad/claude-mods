@@ -61,7 +61,10 @@ declare module 'claude-code' {
         }
       }>
       trophy: boolean
-      trophyTab: 'profile' | 'quests' | 'records' | 'badges'
+      trophyTab: 'profile' | 'quests' | 'records' | 'badges' | 'stats' | 'year'
+      stats: Shaped<{ year: number; tasks: number; hours: number[]; weekdays: number[]; wordsYou: number; wordsClaude: number; bestRun: number; bestFrom: number; bestTo: number }>
+      shelf: Shaped<string[]>
+      yearSlide: number
       under: Shaped<{ tail: string; short: string; trail: string }[]>
     }
   }
