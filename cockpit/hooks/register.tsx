@@ -323,6 +323,9 @@ let isHideOnType = false
 let isTypingNow = false
 let isPermissionOpen = false
 let barName = 'bar'
+let moodTimer: Timer | undefined
+// the colors chosen for every project, while a per-project or daily look is shown instead
+let chosenColors: string | null = null
 // The Overview's entrance plays once: only in the drawings right after its tab is shown.
 let entrance = { tab: '', at: 0 }
 const ENTRANCE_MS = 1500
@@ -425,7 +428,11 @@ const applyChatLook = async (d: Dollar) => {
 const setView = async (d: Dollar, patch: Partial<View>) => {
   const next = { ...(await read(d, view)), ...patch }
   await update(d, view, () => next)
-  await d.store.set('view', next)
+
+  if (patch.colors !== undefined) {
+    chosenColors = null
+  }
+  await d.store.set('view', chosenColors === null ? next : { ...next, colors: chosenColors })
 
   // with a theme per project, choosing one keeps it for the folder at hand
   if (patch.colors !== undefined && next.perProject === true) {
@@ -465,7 +472,7 @@ const rememberPrompt = async (d: Dollar, text: string) => {
 /** Which premium look today gets: the same all day, a different one tomorrow. */
 const lookOfDay = (day: string) => {
   const choices = PREMIUM_NAMES.filter(n => n !== 'mine')
-  const sum = [...day].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 100003, 7)
+  const sum = [...day].reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) % 100003, 7)
 
   return choices[sum % choices.length] ?? 'aurora'
 }
@@ -476,7 +483,7 @@ const themeForNow = async (d: Dollar, cwd: string) => {
   let colors = how.colors
 
   if (how.daily === true) {
-    colors = lookOfDay(new Date(await d.clock.now()).toISOString().slice(0, 10))
+    colors = lookOfDay(dayKey(await d.clock.now()))
   }
 
   if (how.perProject === true) {
@@ -484,7 +491,10 @@ const themeForNow = async (d: Dollar, cwd: string) => {
     colors = typeof kept === 'string' ? colorName(kept) : colors
   }
 
+  chosenColors = null
+
   if (colors !== how.colors) {
+    chosenColors = how.colors
     await update(d, view, v => ({ ...v, colors }))
   }
 }
@@ -601,11 +611,15 @@ const runBar = async (d: Dollar, args: string) => {
       return { text: `${key}: ${value}. It shows with the premium looks.` }
     }
   }
-  const colors = /^colors?\s+([a-z]+)$/i.exec(args.trim())?.[1]?.toLowerCase()
+  // "colors Midnight Pro", "colour nord" and a bare "colors" all work
+  const asked = /^colou?rs?(?:\s+(.*))?$/i.exec(args.trim())
+  const colors = asked === null ? undefined : (asked[1] ?? '').toLowerCase().replace(/[\s_-]+/g, '')
 
   if (colors !== undefined) {
-    if (!COLOR_NAMES.includes(colorName(colors)) || colorName(colors) !== colors) {
-      return { text: `Themes: ${COLOR_NAMES.join(', ')}.` }
+    if (colors === '' || colorName(colors) !== colors) {
+      const now = colorName((await read(d, view)).colors)
+
+      return { text: `${colors === '' ? '' : `No theme named "${oneLine(asked?.[1] ?? '', 30)}". `}Themes: ${COLOR_NAMES.join(', ')} (now ${now}). Example: /${barName} colors aurora` }
     }
     await setView(d, { colors: colorName(colors) })
 
@@ -639,13 +653,37 @@ const runBar = async (d: Dollar, args: string) => {
 
     return { text: wanted === 'plain' ? 'Plain look: one row, only when there is something to do.' : 'Rich look: the picture strip is back.' }
   }
+  // a look word with a missing or wrong value gets its own usage line, not "Unknown"
+  const lookWord = /^(sound|living|rows|chat|look|style|daytime|star|confetti|perproject|daily|size|glass|corners|mylook)\b/i.exec(args.trim())?.[1]?.toLowerCase()
+
+  if (lookWord !== undefined) {
+    const usage: Record<string, string> = {
+      sound: 'sound on|off, or sound hum|rain|ocean|forest|cafe',
+      living: 'living on|off',
+      rows: 'rows on|off',
+      chat: 'chat roomy|clean|off',
+      look: 'look plain|rich',
+      style: 'look plain|rich',
+      daytime: 'daytime on|off',
+      star: 'star on|off',
+      confetti: 'confetti on|off',
+      perproject: 'perproject on|off',
+      daily: 'daily on|off',
+      size: 'size small|medium|large',
+      glass: 'glass clear|frosted|solid',
+      corners: 'corners soft|sharp',
+      mylook: 'mylook #rrggbb #rrggbb',
+    }
+
+    return { text: `Usage: /${barName} ${usage[lookWord] ?? lookWord}` }
+  }
   const out = applyBar(await read(d, barConfig), args, await d.clock.now(), barName)
 
   if (args.trim() === '' || args.trim().toLowerCase() === 'help') {
     const how = await read(d, view)
     const chatNow = how.chat === false ? 'off' : how.chatStyle === 'clean' ? 'clean' : 'roomy'
 
-    return { text: `/${barName} mylook #rrggbb #rrggbb · /${barName} living on|off · /${barName} sound on|off\n/${barName} daytime on|off · /${barName} star on|off · /${barName} confetti on|off\n/${barName} perproject on|off · /${barName} daily on|off · /${barName} sound hum|rain|ocean|forest|cafe\n/${barName} size|glass|corners (premium looks)\n/${barName} surprise\n/${barName} colors ${COLOR_NAMES.join('|')} (now ${colorName(how.colors)})\n/${barName} rows on|off (now ${how.rows === false ? 'off' : 'on'})\n/${barName} chat roomy|clean|off (now ${chatNow})\n/${barName} look plain|rich (now ${how.look})\n${out.text}` }
+    return { text: `/${barName} mylook #rrggbb #rrggbb · /${barName} living on|off · /${barName} sound on|off\n/${barName} daytime on|off · /${barName} star on|off · /${barName} confetti on|off\n/${barName} perproject on|off · /${barName} daily on|off · /${barName} sound hum|rain|ocean|forest|cafe\n/${barName} size small|medium|large · glass clear|frosted|solid · corners soft|sharp (premium looks)\n/${barName} surprise\n/${barName} colors ${COLOR_NAMES.join('|')} (now ${colorName(how.colors)})\n/${barName} rows on|off (now ${how.rows === false ? 'off' : 'on'})\n/${barName} chat roomy|clean|off (now ${chatNow})\n/${barName} look plain|rich (now ${how.look})\n${out.text}` }
   }
 
   if (out.isChanged) {
@@ -653,7 +691,7 @@ const runBar = async (d: Dollar, args: string) => {
   }
   const isPlain = (await read(d, view)).look === 'plain'
 
-  return { text: out.isChanged && isPlain ? `${out.text}\nThis shows in the rich look: /bar look rich.` : out.text }
+  return { text: out.isChanged && isPlain ? `${out.text}\nThis shows in the rich look: /${barName} look rich.` : out.text }
 }
 
 const pressButton = async (d: Dollar, b: BarButton) => {
@@ -743,10 +781,17 @@ const addShelf = async (d: Dollar, text: string) => {
   return next.length
 }
 
-const dropShelf = async (d: Dollar, index: number) => {
-  const next = (await read(d, shelf)).filter((_, i) => i !== index)
+const dropShelf = async (d: Dollar, index: number): Promise<boolean> => {
+  const list = await read(d, shelf)
+
+  if (index < 0 || index >= list.length) {
+    return false
+  }
+  const next = list.filter((_, i) => i !== index)
   await update(d, shelf, () => next)
   await saveShelf(d, next)
+
+  return true
 }
 
 const addLinks = async (d: Dollar, urls: string[], at: number) => {
@@ -1008,10 +1053,11 @@ export const register: Register = on => {
       await applyChatLook($)
     }
     await loadBar($, e.cwd).catch(() => undefined)
-    const usage = await $.session.usage()
-    await update($, sessionStart, () => usage.startedAt)
-    await update($, now, () => usage.startedAt)
-    await update($, lastUsd, () => usage.cost?.usd ?? null)
+    const usage = await $.session.usage().catch(() => null)
+    const startedAt = usage?.startedAt ?? (await $.clock.now())
+    await update($, sessionStart, () => startedAt)
+    await update($, now, () => startedAt)
+    await update($, lastUsd, () => usage?.cost?.usd ?? null)
 
     if (!(await read($, isSessionCounted))) {
       await update($, isSessionCounted, () => true)
@@ -1068,6 +1114,36 @@ export const register: Register = on => {
     return next(e)
   })
 
+  // /clear starts a new conversation in the same process, with no session.start: forget the old one
+  on('session.end', async ($, e, next) => {
+    if (e.reason === 'clear') {
+      const at = await $.clock.now()
+      const cwd = (await read($, barLive)).cwd
+      stopTicker()
+      moodTimer?.cancel()
+      moodTimer = undefined
+      isPermissionOpen = false
+      await update($, barLive, () => ({ ...EMPTY_LIVE, cwd, sessionStartedAt: at }))
+
+      await update($, calls, () => [])
+      await update($, errors, () => [])
+      await update($, edits, () => [])
+      await update($, prompts, () => [])
+      await update($, tests, () => [])
+      await update($, editMarks, () => ({}))
+      await update($, hadFailure, () => false)
+      await update($, turns, () => 0)
+      await update($, sessionStart, () => at)
+      await update($, now, () => at)
+      // the new conversation's spend starts from nothing, so its first turn counts in full
+      await update($, lastUsd, () => 0)
+      await bumpDaily($, { sessions: 1 }).catch(() => undefined)
+      await setMood($, 'idle')
+    }
+
+    return next(e)
+  })
+
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) {
       const at = await $.clock.now()
@@ -1084,6 +1160,8 @@ export const register: Register = on => {
       })
       await syncTicker($, config, true)
       await update($, hadFailure, () => false)
+      moodTimer?.cancel()
+      moodTimer = undefined
       await setMood($, 'working')
       await followWork($)
     }
@@ -1137,7 +1215,9 @@ export const register: Register = on => {
   on('classic.Stop', async ($, e, next) => {
     const tasks = e.background_tasks
 
-    if (tasks !== undefined && featureOn(await read($, settingsFeatures), 'bar-background')) {
+    if (!featureOn(await read($, settingsFeatures), 'bar-background')) {
+      await update($, barLive, l => (l.background === 0 ? l : { ...l, background: 0 }))
+    } else if (tasks !== undefined) {
       const count = tasks.filter(t => !/complete|fail|kill|stop|cancel/i.test(t.status)).length
       await update($, barLive, l => (l.background === count ? l : { ...l, background: count }))
     }
@@ -1154,11 +1234,12 @@ export const register: Register = on => {
     const isShell = e.tool === 'Bash' || e.tool === 'PowerShell'
     const key = isShell ? commandKey(String(input.command ?? '')) : ''
     await update($, now, () => startedAt)
+    const hasEstimates = featureOn(await read($, settingsFeatures), 'bar-estimates')
     await update($, calls, list =>
       [...list, { id, tool: e.tool, detail, startedAt, endedAt: null, isError: false } as Call].slice(-CAP.calls),
     )
     await update($, barLive, l =>
-      reduceToolStart(l, { id, tool: e.tool, input, at: startedAt, estimateMs: estimateOf(durations, key), isAgent }),
+      reduceToolStart(l, { id, tool: e.tool, input, at: startedAt, estimateMs: hasEstimates ? estimateOf(durations, key) : null, isAgent }),
     )
 
     let failure: string | null = null
@@ -1247,11 +1328,11 @@ export const register: Register = on => {
       durations = nextDurations
     }
 
-    if (e.tool === 'Bash' && !isPending && isTestCommand(String(input.command ?? ''))) {
+    if (e.tool === 'Bash' && !isPending && ran.deny === undefined && isTestCommand(String(input.command ?? ''))) {
       const ok = testsPassed(isFailed, output)
       await update($, tests, list => [...list, { at: endedAt, ok } as TestRun].slice(-CAP.tests))
 
-      if (ran.deny === undefined) {
+      if (!isAgent) {
         await update($, editMarks, m => settleMarks(m, ok))
         // tests that pass after failing in the same turn are a win worth confetti
         const isWin = ok && (await read($, hadFailure)) && (await read($, view)).confetti !== false
@@ -1266,7 +1347,7 @@ export const register: Register = on => {
   })
 
   on('turn.complete', async ($, e, next) => {
-    const usage = await sampleUsage($)
+    const usage = await sampleUsage($).catch(() => null)
 
     if (e.agentId === undefined) {
       stopTicker()
@@ -1276,16 +1357,18 @@ export const register: Register = on => {
       // a result stays lit for a moment, then the sky calms
       if (ended === 'working' && e.reason === 'answer' && (await read($, view)).star !== false) {
         await setMood($, 'done')
-        $.clock.after(4000, () => void setMood($, 'idle').catch(() => undefined))
+        moodTimer?.cancel()
+        moodTimer = $.clock.after(4000, () => void setMood($, 'idle').catch(() => undefined))
       } else if (ended === 'working') {
         await setMood($, 'idle')
       } else if (ended !== 'idle') {
-        $.clock.after(9000, () => void setMood($, 'idle').catch(() => undefined))
+        moodTimer?.cancel()
+        moodTimer = $.clock.after(9000, () => void setMood($, 'idle').catch(() => undefined))
       }
       await followWork($)
       const at = await $.clock.now()
       const todayUsd = (await read($, daily))[dayKey(at)]?.usd ?? null
-      await update($, barLive, l => reduceTurnEnd(reduceUsage(l, usage), { isAnswer: e.reason === 'answer', todayUsd }))
+      await update($, barLive, l => reduceTurnEnd(usage === null ? l : reduceUsage(l, usage), { isAnswer: e.reason === 'answer', todayUsd }))
       const chosen = await read($, view)
 
       if (chosen.alert && !chosen.clean && e.reason === 'answer' && e.durationMs >= LONG_TURN_MS) {
@@ -1353,9 +1436,7 @@ export const register: Register = on => {
     const rm = /^rm\s+(\d+)$/i.exec(args)
 
     if (rm !== null) {
-      await dropShelf($, Number(rm[1]) - 1)
-
-      return { text: `Removed item ${rm[1]}.` }
+      return { text: (await dropShelf($, Number(rm[1]) - 1)) ? `Removed item ${rm[1]}.` : `There is no item ${rm[1]}. /cshelf lists them.` }
     }
     const slot = list[Number(args) - 1]
 
@@ -2283,7 +2364,7 @@ export const register: Register = on => {
       <Box flexDirection="column">
         {await next(e)}
         <Box gap="sm">
-          {info !== null && has(config, 'git') && (
+          {info !== null && has(config, 'git') && !config.quiet && (
             <Text mono>
               {info.branch}{' '}
               <Text color="success">{`+${info.ahead}`}</Text> <Text color="warning">{`-${info.behind}`}</Text>{' '}
@@ -2295,7 +2376,7 @@ export const register: Register = on => {
               {sparkOf(costs.slice(-12))}
             </Text>
           )}
-          {pinned[0] !== undefined && <Text dimColor>{oneLine(pinned[0], 50)}</Text>}
+          {pinned[0] !== undefined && !config.quiet && <Text dimColor>{oneLine(pinned[0], 50)}</Text>}
           <Button key="cockpit-open" label="Cockpit" onPress={() => openCockpit($)} />
           <Button key="cockpit-hide" dimColor label="Hide" onPress={() => update($, isBandHidden, () => true)} />
         </Box>

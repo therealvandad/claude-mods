@@ -148,7 +148,7 @@ test('guards and the manager itself are protected from disable and uninstall', a
     // The word is for guards being weakened, and nowhere else.
     expect(parseDoArgs(`enable ${guard} --yes-i-know`).kind).toBe('error')
   }
-  expect(GUARDS).toEqual(['tool-guard', 'safety-pro', 'controls'])
+  expect(GUARDS).toEqual(['tool-guard', 'safety-pro', 'controls', 'control-kit'])
 })
 
 test('mod-manager is never disabled or uninstalled from here, not even with the guard word', async () => {
@@ -844,7 +844,7 @@ test('every catalog mod carries a features list, with no path in it and no reser
   expect(text).not.toContain(['', 'Users', ''].join('/'))
   expect(text).not.toContain('/home/')
   expect(FEATURE_KINDS.map(k => k[0])).toEqual(['toasts', 'sounds', 'status', 'band'])
-  expect(UNMUTABLE).toEqual(['settings', 'tool-guard', 'safety-pro', 'controls'])
+  expect(UNMUTABLE).toEqual(['settings', 'tool-guard', 'safety-pro', 'controls', 'control-kit'])
 })
 
 test('overrides read from the settings atom are cleaned: only booleans survive', async () => {
@@ -925,4 +925,13 @@ test('the one-line summary of a mod', async () => {
     'zeta: toasts on, sounds off, status on, row on; own: rain on, sparkle on',
   )
   expect(featureLine(modFeatureRow(FAKE[2] as CatalogMod, {}))).toMatch(/^tool-guard: always on/)
+})
+
+test('control-kit and settings need the extra word too, and project-only plugins count as on', () => {
+  expect(guardCheck('disable', 'control-kit', false).ok).toBe(false)
+  expect(guardCheck('disable', 'control-kit@local-mods', true).ok).toBe(true)
+  expect(guardCheck('uninstall', 'settings', false).ok).toBe(false)
+  expect(guardCheck('enable', 'settings', false).ok).toBe(true)
+  const parsed = parsePluginList(JSON.stringify([{ id: 'a@m', version: '1.0.0', scope: 'project', enabled: false, projectEnabled: true }]))
+  expect(parsed.ok && parsed.list[0]?.status).toBe('enabled')
 })

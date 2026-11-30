@@ -677,7 +677,8 @@ export const reduceToolEnd = (l: BarLive, e: ToolEnd): BarLive => {
   if (!isOk) {
     next.errorCount = l.errorCount + 1
 
-    if (!e.isDenied && (isShell || EDITS.has(e.tool))) {
+    // a subagent's failed step is its own to fix, not the main turn's
+    if (!e.isDenied && !e.isAgent && (isShell || EDITS.has(e.tool))) {
       next.failure = {
         tool: e.tool,
         key: isShell ? key : baseName(str(e.input.file_path)),
@@ -1411,14 +1412,14 @@ export const applyBar = (c: BarConfig, args: string, now: number, name = 'bar'):
   }
 
   if (verb === 'goal' || verb === 'note') {
-    const value = rest === 'off' ? '' : text(rest, 80)
+    const value = rest.toLowerCase() === 'off' ? '' : text(rest, 80)
     const next = value === '' ? removeItem(c, verb) : addItem(c, verb)
 
     return done({ ...next, [verb]: value }, value === '' ? `${verb} cleared.` : `${verb} set.${quietNote}`)
   }
 
   if (verb === 'deadline') {
-    if (rest === 'off' || rest === '') {
+    if (rest.toLowerCase() === 'off' || rest === '') {
       return done({ ...removeItem(c, 'deadline'), deadline: null }, 'Deadline cleared.')
     }
     const [time = '', ...label] = rest.split(/\s+/)
@@ -1435,7 +1436,7 @@ export const applyBar = (c: BarConfig, args: string, now: number, name = 'bar'):
   }
 
   if (verb === 'budget') {
-    if (rest === 'off' || rest === '') {
+    if (rest.toLowerCase() === 'off' || rest === '') {
       return done({ ...removeItem(c, 'budget'), budget: null }, 'Budget cleared.')
     }
     const usd = Number(rest.replace(/^\$/, ''))

@@ -38,6 +38,7 @@ test('the request texts and language names are plain', async () => {
   expect(askFor('translate', 'Persian')).toBe('Translate your last reply into Persian.')
   expect(languageOf('  Persian\n')).toBe('Persian')
   expect(languageOf('فارسی')).toBe('فارسی')
+  expect(languageOf('हिन्दी')).toBe('हिन्दी')
   expect(languageOf('x"; rm -rf /')).toBe('x rm -rf')
   expect(languageOf(7)).toBe('')
 })

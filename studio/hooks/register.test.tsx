@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { addBuilding, gardenSvg, keptCommand, linksIn, boardAfter, chartOf, chartSvg, citySvg, compare, drawingOf, drawingSvg, failingTests, levelsOf, petSvg, touchedBy, trailLine, warningsIn, NOTHING } from './pure'
+import { branchOf, dayOf, keyOf, addBuilding, gardenSvg, keptCommand, linksIn, boardAfter, chartOf, chartSvg, citySvg, compare, drawingOf, drawingSvg, failingTests, levelsOf, petSvg, touchedBy, trailLine, warningsIn, NOTHING } from './pure'
 
 const START = { cwd: '/work/demo', surface: 'desktop', isInteractive: true } as const
 const TOOL = 'mcp__studio__whiteboard'
@@ -251,7 +251,7 @@ test('failing tests become a checklist that a passing run ticks off, and the cit
   await run($, 'city')
   const ui = await $.ui.mount(pane('studio'))
   expect(await words(ui)).toContain('1 building: 1 with passing tests, 0 on fire')
-  expect(String((await ui.find({ type: 'Svg' }))?.props.source)).toContain('#ffd98a')
+  expect(String((await ui.find({ type: 'Svg' }))?.props.source)).toContain('Code city')
   await ui.unmount()
 })
 
@@ -360,4 +360,60 @@ test('the stretch reminder is off until switched on; the garden counts finished 
   expect(gardenSvg(3, false).source).not.toMatch(/="[^"<>]*"[A-Za-z]/)
   expect(linksIn('go to https://a.dev/x).')).toEqual(['https://a.dev/x'])
   expect(keptCommand('curl -H "Authorization: x" y')).toBe('')
+})
+
+test('a quick follow-up keeps the creature awake, and subagents leave mood and board alone', async ($, on) => {
+  const clock = mock.clock(on, { now: 1000 })
+  world(on)
+  await $.session.start(START)
+  const ui = await $.ui.mount(BAND)
+  await turn($)
+  await $.tool.call({ tool: 'Bash', tool_use_id: 'a', command: 'npm test' } as any)
+  await $.turn.complete(done('ok'))
+  // the next message comes before the 12-second nap
+  await clock.advance(5_000)
+  await turn($)
+  await clock.advance(10_000)
+  expect(await words(ui)).toContain('Pip is watching')
+
+  await $.tool.call({ tool: 'TodoWrite', tool_use_id: 'b', todos: [{ content: 'Main step', status: 'in_progress' }] } as any)
+  await $.tool.call({ tool: 'TodoWrite', tool_use_id: 'c', agentId: 'sub', todos: [{ content: 'Sub step', status: 'pending' }] } as any)
+  await $.tool.call({ tool: 'Bash', tool_use_id: 'd', agentId: 'sub', command: 'npm test' } as any)
+  expect(await words(ui)).toContain('Pip is watching')
+  await run($, 'board')
+  const board = await $.ui.mount(pane('studio'))
+  expect(await words(board)).toContain('Main step')
+  expect(await words(board)).not.toContain('Sub step')
+  await board.unmount()
+  await ui.unmount()
+})
+
+test('switched-off parts stop counting and say so', async ($, on) => {
+  mock.clock(on, { now: 1000 })
+  const w = world(on, { off: ['garden'] })
+  await $.session.start(START)
+  await $.turn.complete(done('one'))
+  expect(Object.keys(w.saved).some(k => k.startsWith('flowers:'))).toBe(false)
+  expect(w.saved.creatureTasks).toBe(1)
+  await run($, 'garden')
+  const ui = await $.ui.mount(pane('studio'))
+  expect(await words(ui)).toContain('switched off')
+  await ui.unmount()
+})
+
+test('dates are local, broken stored cities are cleaned, and a dotted branch is named whole', async ($, on) => {
+  mock.clock(on, { now: new Date(2026, 0, 2, 23, 30).getTime() })
+  const w = world(on, { [`city:${keyOf('/work/demo')}`]: [{ floors: 'x' }, null, { floors: 3, state: 'odd' }] })
+  await $.session.start(START)
+  expect(w.saved[`briefed:${keyOf('/work/demo')}`]).toBe('2026-01-02')
+  expect(dayOf(new Date(2026, 0, 2, 0, 10).getTime())).toBe('2026-01-02')
+  expect(branchOf('## release/1.2...origin/release/1.2 [ahead 1]')).toBe('release/1.2')
+  expect(branchOf('## No commits yet on main')).toBe('main')
+  expect(branchOf('## main')).toBe('main')
+  await run($, 'city')
+  const ui = await $.ui.mount(pane('studio'))
+  const svg = (await ui.findAll({ type: 'Svg' })).map((n: any) => String(n.props.source)).join('')
+  expect(svg).not.toContain('NaN')
+  await ui.unmount()
+  expect(chartOf({ title: 'a\u0001b', labels: ['x'], values: [1] })?.title).toBe('a b')
 })

@@ -48,7 +48,7 @@ const pick = <T extends string>(list: readonly T[], value: string): T | undefine
 const save = (d: Dollar, key: string, value: unknown) => d.store.set(key, value)
 
 const load = async (d: Dollar) => {
-  const saved = (await d.store.get('settings')) as Record<string, unknown> | undefined
+  const saved = (await d.store.get('settings').catch(() => undefined)) as Record<string, unknown> | undefined
   const s = saved ?? {}
   await update(d, accent, () => (pick(ACCENTS, String(s.accent ?? '')) ?? 'suggestion'))
   await update(d, density, () => (pick(DENSITIES, String(s.density ?? '')) ?? 'normal'))
@@ -69,7 +69,7 @@ const loadFeatures = async (d: Dollar) => {
 
 const saveFeatures = async (d: Dollar, next: Overrides) => {
   await update(d, featuresA, () => next)
-  await d.store.set('features', next)
+  await d.store.set('features', next).catch(() => undefined)
 }
 
 const applyFeaturePreset = async (d: Dollar, name: FeaturePreset): Promise<string> => {

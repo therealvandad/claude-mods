@@ -1,3 +1,4 @@
+import { dayOf } from './pure'
 import { expect, test } from 'claude-code/testing'
 
 import { addCommand, addToDay, bigFileWarning, isSensitive, looseEnds, parseServers, unbackedClaims } from './pure'
@@ -237,4 +238,9 @@ test('the readings themselves', async () => {
   expect(addCommand([], 'python3 /Users/someone/x.py')).toEqual([])
   expect(parseServers('h\nx 1 u 3u IPv4 a 0t0 TCP 127.0.0.1:8080 (LISTEN)')).toEqual([{ name: 'x', pid: '1', port: '8080' }])
   expect(addToDay(undefined, 'd', { files: ['a'], failed: 1, ask: '' }).turns).toBe(1)
+})
+
+test('the day is local time', async () => {
+  expect(dayOf(new Date(2026, 0, 2, 0, 10).getTime())).toBe('2026-01-02')
+  expect(dayOf(new Date(2026, 0, 2, 23, 50).getTime())).toBe('2026-01-02')
 })

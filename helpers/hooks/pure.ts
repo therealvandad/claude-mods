@@ -313,7 +313,7 @@ export const askFor = (what: 'simpler' | 'shorter' | 'translate' | 'missed', lan
 
 /** A language name short and plain enough to put in a sentence. */
 export const languageOf = (v: unknown): string => {
-  const clean = typeof v === 'string' ? v.replace(/[^\p{L} ()-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 30) : ''
+  const clean = typeof v === 'string' ? v.replace(/[^\p{L}\p{M} ()-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 30) : ''
 
   return clean
 }

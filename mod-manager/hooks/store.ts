@@ -1,7 +1,7 @@
 // The store front: which mods go on the shelves and the pictures that stand for them. No engine calls.
 
 import type { CatalogMod } from './catalog'
-import { GUARDS, SELF } from './pure'
+import { baseName, GUARDS, NEEDED, SELF } from './pure'
 
 export type Group = { id: string; label: string; categories: readonly string[] }
 
@@ -25,7 +25,7 @@ export const FEATURED: readonly { bundle: string; title: string }[] = [
 export const PER_PAGE = 8
 
 /** Mods the store never offers to switch off or remove. */
-export const isProtected = (name: string): boolean => GUARDS.includes(name) || name === 'control-kit' || name === SELF
+export const isProtected = (name: string): boolean => GUARDS.includes(baseName(name)) || NEEDED.includes(baseName(name)) || baseName(name) === SELF
 
 export type Status = 'enabled' | 'disabled' | 'error' | 'absent' | 'unknown'
 export type Offer = { kind: 'protected' | 'on' | 'get' | 'fix' | 'unknown'; label: string; verb: 'install' | 'enable' | 'disable' | null }
@@ -72,13 +72,16 @@ const spin = (cx: number, cy: number, seconds: number, back = false) =>
 
 const seedOf = (text: string): number => [...text].reduce((h, ch) => (Math.imul(h, 31) + ch.charCodeAt(0)) >>> 0, 7)
 
+// the ground every panel in these mods stands on
+const GROUND = '#0D1020'
+
 const SKINS: Record<string, { ground: string; a: string; b: string }> = {
-  look: { ground: '#241a3d', a: '#c58bff', b: '#ff7fb0' },
-  helpers: { ground: '#10243a', a: '#6aa8ff', b: '#4ff0c8' },
-  animation: { ground: '#33182c', a: '#ff7fb0', b: '#ffd36a' },
-  fun: { ground: '#33240f', a: '#ffd36a', b: '#ff8f5f' },
-  safety: { ground: '#12312c', a: '#4ff0c8', b: '#9fe1cb' },
-  more: { ground: '#1b1f33', a: '#8b93b8', b: '#6aa8ff' },
+  look: { ground: GROUND, a: '#c58bff', b: '#ff7fb0' },
+  helpers: { ground: GROUND, a: '#6aa8ff', b: '#4ff0c8' },
+  animation: { ground: GROUND, a: '#ff7fb0', b: '#ffd36a' },
+  fun: { ground: GROUND, a: '#ffd36a', b: '#ff8f5f' },
+  safety: { ground: GROUND, a: '#4ff0c8', b: '#9fe1cb' },
+  more: { ground: GROUND, a: '#8b93b8', b: '#6aa8ff' },
 }
 
 export const groupOf = (category: string): string => GROUPS.find(g => g.categories.includes(category))?.id ?? 'more'
@@ -94,7 +97,7 @@ const art = (group: string, seed: number, a: string, b: string, isMoving: boolea
 
   if (group === 'helpers') {
     return [0, 1, 2, 3, 4].map(i => {
-      const h = 14 + ((seed >> (i * 3)) % 30)
+      const h = 14 + ((seed >>> (i * 3)) % 30)
 
       return `<rect x="${104 + i * 18}" y="${60 - h}" width="11" height="${h}" rx="3" fill="${i % 2 === 0 ? a : b}">${move(wave('height', [h, h + 12, h], 2.4, i * 0.4 + phase) + wave('y', [60 - h, 48 - h, 60 - h], 2.4, i * 0.4 + phase))}</rect>`
     }).join('')
@@ -126,7 +129,7 @@ export const coverSvg = (name: string, category: string, width: number, isMoving
   return {
     width,
     height,
-    source: `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 200 92"><defs><radialGradient id="g"><stop offset="0" stop-color="${skin.a}" stop-opacity="0.45"/><stop offset="1" stop-color="${skin.a}" stop-opacity="0"/></radialGradient><clipPath id="c"><rect width="200" height="92" rx="12"/></clipPath></defs><g clip-path="url(#c)"><rect width="200" height="92" fill="${skin.ground}"/><circle cx="${50 + (seed % 90)}" cy="0" r="80" fill="url(#g)">${isMoving ? wave('cx', [30, 170, 30], 9 + (seed % 5), seed % 7) : ''}</circle>${art(group, seed, skin.a, skin.b, isMoving)}<text x="12" y="80" font-size="${shown.length > 11 ? 17 : 21}" font-weight="700" fill="#f4f6ff" ${FONT}>${safe(shown)}</text></g></svg>`,
+    source: `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 200 92"><defs><radialGradient id="g"><stop offset="0" stop-color="${skin.a}" stop-opacity="0.5"/><stop offset="1" stop-color="${skin.a}" stop-opacity="0"/></radialGradient><linearGradient id="s"><stop offset="0" stop-color="${skin.a}"/><stop offset="1" stop-color="${skin.b}"/></linearGradient><clipPath id="c"><rect width="200" height="92" rx="12"/></clipPath></defs><g clip-path="url(#c)"><rect width="200" height="92" fill="${skin.ground}"/><circle cx="${50 + (seed % 90)}" cy="0" r="80" fill="url(#g)">${isMoving ? wave('cx', [30, 170, 30], 9 + (seed % 5), seed % 7) : ''}</circle>${art(group, seed, skin.a, skin.b, isMoving)}<rect width="200" height="3" fill="url(#s)"/><text x="12" y="80" font-size="${shown.length > 11 ? 17 : 21}" font-weight="700" fill="#f4f6ff" ${FONT}>${safe(shown)}</text></g></svg>`,
   }
 }
 

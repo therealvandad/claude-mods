@@ -23,7 +23,9 @@ export const VERBS: readonly Verb[] = ['install', 'enable', 'disable', 'update',
 export const SCOPES: readonly Scope[] = ['user', 'project', 'local']
 export const SELF = 'mod-manager'
 /** Guards: switching these off or removing them needs the extra word in the first command. */
-export const GUARDS: readonly string[] = ['tool-guard', 'safety-pro', 'controls']
+export const GUARDS: readonly string[] = ['tool-guard', 'safety-pro', 'controls', 'control-kit']
+/** Mods this one needs to work: switching them off also needs the extra word. */
+export const NEEDED: readonly string[] = ['settings']
 export const YES_WORD = '--yes-i-know'
 export const DEFAULT_MARKET = 'local-mods'
 export const NAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}(@[a-z0-9._-]{1,63})?$/
@@ -225,6 +227,12 @@ export const guardCheck = (verb: Verb, name: string, hasYes: boolean): Check => 
     return hasYes
       ? { ok: true }
       : { ok: false, error: `Refused: ${base} is a guard. To ${verb} it, repeat the command with ${YES_WORD} (e.g. /mmdo ${verb} ${base} ${YES_WORD}).` }
+  }
+
+  if (weakens && NEEDED.includes(base)) {
+    return hasYes
+      ? { ok: true }
+      : { ok: false, error: `Refused: ${SELF} needs ${base} to work. To ${verb} it anyway, repeat the command with ${YES_WORD}.` }
   }
 
   if (hasYes) {
@@ -526,7 +534,7 @@ export const parsePluginList = (text: string): ListParse => {
         if (!ID_RE.test(id)) {
           continue
         }
-        list.push(mkInstalled(id, clean(r.version, 32), clean(r.scope, 16), r.enabled === false ? 'disabled' : r.enabled === true ? 'enabled' : 'error'))
+        list.push(mkInstalled(id, clean(r.version, 32), clean(r.scope, 16), r.enabled === true || r.projectEnabled === true ? 'enabled' : r.enabled === false ? 'disabled' : 'error'))
       }
 
       return { ok: true, list }
@@ -1043,6 +1051,8 @@ export const FEATURE_KINDS: readonly (readonly [string, string])[] = [
 ]
 /** Mods whose four universal switches the settings mod never mutes: shown as locked, with no toggle. */
 export const UNMUTABLE: readonly string[] = ['settings', ...GUARDS]
+/** Mods with their own switches in All settings: the shared /cfg switches do not reach them. */
+export const OWN_SWITCHES: readonly string[] = ['helpers', 'sidekick', 'studio']
 export const FEATURE_PRESETS: readonly { name: string; label: string }[] = [
   { name: 'quiet', label: 'Quiet' },
   { name: 'calm', label: 'Calm' },
@@ -1080,7 +1090,7 @@ export type SwitchView = {
   dflt: boolean
   changed: boolean
 }
-export type ModFeatureRow = { mod: CatalogMod; locked: boolean; universal: SwitchView[]; own: SwitchView[] }
+export type ModFeatureRow = { mod: CatalogMod; locked: boolean; isOwn: boolean; universal: SwitchView[]; own: SwitchView[] }
 
 const viewOf = (mod: string, key: string, label: string, description: string, group: string, dflt: boolean, overrides: Overrides): SwitchView => {
   const id = `${mod}.${key}`
@@ -1091,11 +1101,13 @@ const viewOf = (mod: string, key: string, label: string, description: string, gr
 
 export const modFeatureRow = (mod: CatalogMod, overrides: Overrides): ModFeatureRow => {
   const locked = UNMUTABLE.includes(mod.name)
+  const isOwn = OWN_SWITCHES.includes(mod.name)
 
   return {
     mod,
     locked,
-    universal: FEATURE_KINDS.map(([key, label]) => viewOf(mod.name, key, label, '', 'Universal', true, locked ? {} : overrides)),
+    isOwn,
+    universal: isOwn ? [] : FEATURE_KINDS.map(([key, label]) => viewOf(mod.name, key, label, '', 'Universal', true, locked ? {} : overrides)),
     own: (mod.features ?? []).map(f => viewOf(mod.name, f.id, f.label, f.description, f.group, f.default, overrides)),
   }
 }

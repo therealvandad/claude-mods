@@ -256,8 +256,10 @@ test('a guard shows its extra word in the apply button, and the manager has no d
 
   await ui.press({ key: 'cat-safety' })
   await ui.press({ key: 'sel-tool-guard' })
-  await ui.press({ key: 'apply-disable' })
-  expect(box.fills.at(-1)).toBe('/mmdo disable tool-guard --yes-i-know')
+  // a guard is never offered for switching off; typing the command with the extra word is the only way
+  expect(await ui.find({ key: 'apply-disable' })).toBeUndefined()
+  expect(await ui.find({ key: 'apply-uninstall' })).toBeUndefined()
+  expect(await ui.find({ key: 'apply-update' })).toBeDefined()
   await ui.press({ key: 'cat-manager' })
   await ui.press({ key: 'sel-mod-manager' })
   expect(await ui.find({ type: 'Button', key: 'apply-disable' })).toBeUndefined()
@@ -752,7 +754,7 @@ test('every tab draws, with defaults when the settings mod never wrote anything'
 
   expect(installed).toContain('4 plugins')
   expect(installed).toContain('cli on PATH')
-  await ui.press({ key: 'isel-third-party@other' })
+  await ui.press({ key: 'isel-third-party@other-project' })
   expect(await texts(ui)).toContain('claude plugin update third-party@other --scope user')
   await ui.press({ key: 'tab-bundles' })
   await ui.press({ key: 'bsel-dev' })

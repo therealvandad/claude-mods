@@ -107,12 +107,13 @@ test('finishing tasks counts, a red test turned green is a bug slain, and the wa
 
   const kept = savedOf(w.saved.badges)
   expect(w.saved.creatureTasks).toBe(1)
-  expect(kept).toEqual({ ...NOTHING_YET, bonus: 1, run: 1, best: 1, lastDay: dayNumber(NOON), slayer: true })
+  expect(kept).toEqual({ ...NOTHING_YET, bonus: 1, run: 1, best: 1, lastDay: dayNumber(NOON), slayer: true, extra: 15 })
   expect(w.toasts.join(' ')).toContain('Badges earned: First task, Bug slayer.')
 
   await $.command.run({ command: 'trophies', args: '' } as any)
   expect(w.opened).toEqual(['studio-trophies'])
   const ui = await $.ui.mount(PANE)
+  await ui.press({ key: 'trophy-tab-badges' })
   expect(await pictures(ui)).toContain('Bug slayer')
   expect(await pictures(ui)).not.toContain('tasks finished')
   await ui.unmount()

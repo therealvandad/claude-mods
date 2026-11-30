@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import { CATALOG } from './catalog'
-import { coverSvg, offerOf, shelf, storeBannerSvg } from './store'
+import { coverSvg, isProtected, offerOf, shelf, storeBannerSvg } from './store'
 
 const LIST = JSON.stringify([
   { id: 'cockpit@local-mods', version: '0.1.0', scope: 'user', enabled: true },
@@ -92,4 +92,14 @@ test('/mmstore shows cards, and a press only fills the message box', async ($, o
   expect(w.saved.storeMotion).toBe(false)
   expect(await pictures(ui)).not.toContain('<animate')
   await ui.unmount()
+})
+
+test('every cover draws bars of positive height, and protection ignores the market name', () => {
+  for (const name of ['add-kit', 'control-two', 'review-kit', 'style-gallery', 'git-kit']) {
+    const svg = coverSvg(name, 'assist', 240, true).source
+    expect(svg).not.toMatch(/height="-|height="0"|values="-/)
+  }
+  expect(isProtected('tool-guard@local-mods')).toBe(true)
+  expect(isProtected('settings')).toBe(true)
+  expect(isProtected('studio')).toBe(false)
 })

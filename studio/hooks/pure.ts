@@ -6,6 +6,8 @@ import { HEART_CSS, hatArt, hearts } from './hats'
 import type { Hat } from './hats'
 import type { Creature } from './creatures'
 
+import { card, CONTENT_TOP, esc as designEsc, fit, frame, heading, INK, PAD, PANEL_WIDTH, SIZE, svg as designSvg, text as designText } from './design'
+
 export type Feature = { id: string; label: string }
 
 export const FEATURES: readonly Feature[] = [
@@ -26,7 +28,7 @@ export const FEATURES: readonly Feature[] = [
   { id: 'walk', label: 'Creature walks while Claude works' },
   { id: 'progress', label: 'Progress strip above the message box (hover for the card)' },
   { id: 'fireworks', label: 'Fireworks on the finish card of big tasks' },
-  { id: 'badges', label: 'Badges, levels and streaks' },
+  { id: 'badges', label: 'Badges, levels, streaks and quests' },
 ]
 
 export const DEFAULT_OFF: readonly string[] = ['summary', 'breaks']
@@ -46,7 +48,14 @@ export const keyOf = (text: string): string => {
 }
 
 export const tailOf = (text: string): string => text.replace(/\s+/g, ' ').trim().slice(-70)
-export const dayOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10)
+/** The branch named on the first line of `git status -b`, dots and all. */
+export const branchOf = (line: string): string | undefined => /^## (?:No commits yet on )?(\S+?)(?:\.\.\.\S*)?(?:\s|$)/.exec(line)?.[1]
+
+export const dayOf = (ms: number): string => {
+  const date = new Date(ms)
+
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
 
 const oneLine = (s: string, max: number) => {
   const t = s.replace(/\s+/g, ' ').trim()
@@ -240,16 +249,17 @@ export const drawingSvg = (d: Drawing): { source: string; width: number; height:
     rows[at] = [...(rows[at] ?? []), n]
   }
   const filled = rows.filter(r => r !== undefined)
-  const W = 170
-  const H = 50
+  const W = 150
+  const H = 46
+  const GAP = 16
   const widest = Math.max(...filled.map(r => r.length))
-  const width = Math.max(360, widest * (W + 24) + 24)
-  const height = filled.length * (H + 54) + 56
+  const width = Math.max(PANEL_WIDTH, widest * (W + GAP) - GAP + PAD * 4)
+  const height = CONTENT_TOP + filled.length * (H + 44) - 44 + PAD * 3 + (d.note === '' ? 0 : 22)
   const place = new Map<string, { x: number; y: number }>()
 
   filled.forEach((row, r) => {
-    const span = row.length * W + (row.length - 1) * 24
-    row.forEach((n, i) => place.set(n.id, { x: (width - span) / 2 + i * (W + 24), y: 56 + r * (H + 54) }))
+    const span = row.length * W + (row.length - 1) * GAP
+    row.forEach((n, i) => place.set(n.id, { x: (width - span) / 2 + i * (W + GAP), y: CONTENT_TOP + PAD + r * (H + 44) }))
   })
   const lines = d.edges
     .map(e => {
@@ -265,21 +275,32 @@ export const drawingSvg = (d: Drawing): { source: string; width: number; height:
       const x2 = b.x + W / 2
       const y2 = down ? b.y - 4 : b.y + H + 4
       const mid = (y1 + y2) / 2
-      const label = e.label === undefined || e.label === '' ? '' : `<text x="${(x1 + x2) / 2 + 6}" y="${mid}" font-size="11" fill="#9aa4c8">${esc(e.label)}</text>`
+      const label = e.label === undefined || e.label === '' ? '' : designText((x1 + x2) / 2 + 6, mid + 4, 11, INK.sub, designEsc(e.label))
 
-      return `<path d="M${x1} ${y1}C${x1} ${mid} ${x2} ${mid} ${x2} ${y2}" fill="none" stroke="#7c8cff" stroke-width="2" marker-end="url(#tip)"/>${label}`
+      return `<path d="M${x1} ${y1}C${x1} ${mid} ${x2} ${mid} ${x2} ${y2}" fill="none" stroke="${INK.blue}" stroke-width="2" marker-end="url(#wbtip)"/>${label}`
     })
     .join('')
   const boxes = d.nodes
     .map(n => {
       const p = place.get(n.id) ?? { x: 0, y: 0 }
+      // long labels get a smaller size, so they stay inside the box
+      const size = n.label.length > 18 ? 11 : 13
 
-      return `<rect x="${p.x}" y="${p.y}" width="${W}" height="${H}" rx="12" fill="url(#box)" stroke="#8f9bff" stroke-opacity="0.5"/><text x="${p.x + W / 2}" y="${p.y + H / 2 + 5}" text-anchor="middle" font-size="13" fill="#ffffff">${esc(n.label)}</text>`
+      return `<rect x="${p.x}" y="${p.y}" width="${W}" height="${H}" rx="12" fill="${INK.raised}" stroke="url(#wba)" stroke-width="1.5"/>${designText(p.x + W / 2, p.y + H / 2 + size / 3, size, INK.text, designEsc(fit(n.label, size === 11 ? 24 : 18)), 'text-anchor="middle" font-weight="600"')}`
     })
     .join('')
+  const note = d.note === '' ? '' : designText(PAD, height - PAD, SIZE.note, INK.sub, designEsc(fit(d.note, Math.floor((width - PAD * 2) / 6.5))))
 
   return {
-    source: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" font-family="-apple-system, sans-serif"><defs><linearGradient id="box" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3b3290"/><stop offset="1" stop-color="#14616a"/></linearGradient><marker id="tip" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#7c8cff"/></marker></defs><rect width="${width}" height="${height}" rx="16" fill="#101430"/><text x="20" y="32" font-size="17" font-weight="600" fill="#ffffff">${esc(d.title)}</text>${lines}${boxes}</svg>`,
+    source: designSvg(width, height, [
+      frame('wb', width, height, { isMoving: false }),
+      `<defs><marker id="wbtip" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="${INK.blue}"/></marker></defs>`,
+      heading(d.title, `${d.nodes.length} ${d.nodes.length === 1 ? 'box' : 'boxes'}`, width),
+      card(PAD, CONTENT_TOP, width - PAD * 2, height - CONTENT_TOP - PAD - (d.note === '' ? 0 : 22)),
+      lines,
+      boxes,
+      note,
+    ]),
     width,
     height,
   }
@@ -383,32 +404,40 @@ export const chartOf = (input: Record<string, unknown>): Chart | null => {
     return null
   }
 
-  return { title: oneLine(String(input.title ?? 'Chart'), 60), kind: input.kind === 'line' ? 'line' : 'bar', labels: labels.slice(0, n), values: values.slice(0, n) }
+  return { title: oneLine(String(input.title ?? 'Chart').replace(/[\u0000-\u001f\ud800-\udfff]/g, ' '), 60), kind: input.kind === 'line' ? 'line' : 'bar', labels: labels.slice(0, n), values: values.slice(0, n) }
 }
 
 const escText = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
 export const chartSvg = (c: Chart): { source: string; width: number; height: number } => {
-  const width = Math.max(420, c.values.length * 56 + 40)
-  const height = 280
+  const width = Math.max(PANEL_WIDTH, c.values.length * 44 + PAD * 4)
+  const height = 300
   const top = Math.max(...c.values, 1)
-  const step = (width - 40) / c.values.length
-  const y = (v: number) => 230 - (v / top) * 160
+  const left = PAD * 2
+  const step = (width - left * 2) / c.values.length
+  const floor = 252
+  const y = (v: number) => floor - (v / top) * 140
+  const middle = (i: number) => (left + step * i + step / 2).toFixed(1)
+  const most = Math.max(3, Math.floor((step - 8) / 6.5))
   const marks =
     c.kind === 'line'
-      ? `<polyline points="${c.values.map((v, i) => `${(20 + step * i + step / 2).toFixed(1)},${y(v).toFixed(1)}`).join(' ')}" fill="none" stroke="#6ee7c8" stroke-width="3" stroke-linejoin="round"/>` +
-        c.values.map((v, i) => `<circle cx="${(20 + step * i + step / 2).toFixed(1)}" cy="${y(v).toFixed(1)}" r="4" fill="#ffffff"/>`).join('')
-      : c.values.map((v, i) => `<rect x="${(20 + step * i + step * 0.18).toFixed(1)}" y="${y(v).toFixed(1)}" width="${(step * 0.64).toFixed(1)}" height="${(230 - y(v)).toFixed(1)}" rx="6" fill="url(#bar)"/>`).join('')
-  const text = c.values
-    .map((v, i) => {
-      const x = (20 + step * i + step / 2).toFixed(1)
-
-      return `<text x="${x}" y="${(y(v) - 8).toFixed(1)}" text-anchor="middle" font-size="12" fill="#ffffff">${+v.toFixed(2)}</text><text x="${x}" y="252" text-anchor="middle" font-size="11" fill="#9aa4c8">${escText(c.labels[i] ?? '')}</text>`
-    })
+      ? `<polyline points="${c.values.map((v, i) => `${middle(i)},${y(v).toFixed(1)}`).join(' ')}" fill="none" stroke="url(#cha)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>` +
+        c.values.map((v, i) => `<circle cx="${middle(i)}" cy="${y(v).toFixed(1)}" r="4.5" fill="${INK.ground}" stroke="${INK.teal}" stroke-width="2.5"/>`).join('')
+      : c.values.map((v, i) => `<rect x="${(left + step * i + step * 0.2).toFixed(1)}" y="${y(v).toFixed(1)}" width="${(step * 0.6).toFixed(1)}" height="${Math.max(2, floor - y(v)).toFixed(1)}" rx="5" fill="url(#chva)"/>`).join('')
+  const words = c.values
+    .map((v, i) => designText(Number(middle(i)), y(v) - 9, 12, INK.text, String(+v.toFixed(2)), 'text-anchor="middle" font-weight="600"') + designText(Number(middle(i)), floor + 20, 11, INK.muted, designEsc(fit(c.labels[i] ?? '', most)), 'text-anchor="middle"'))
     .join('')
+  const total = c.values.reduce((sum, v) => sum + v, 0)
 
   return {
-    source: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" font-family="-apple-system, sans-serif"><defs><linearGradient id="bar" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8b7cff"/><stop offset="1" stop-color="#14807a"/></linearGradient></defs><rect width="${width}" height="${height}" rx="16" fill="#101430"/><text x="20" y="32" font-size="17" font-weight="600" fill="#ffffff">${escText(c.title)}</text>${marks}${text}</svg>`,
+    source: designSvg(width, height, [
+      frame('ch', width, height, { isMoving: false, glow: '#1D9E75' }),
+      heading(c.title, `${c.values.length} ${c.values.length === 1 ? 'value' : 'values'} · total ${+total.toFixed(2)}`, width),
+      card(PAD, CONTENT_TOP, width - PAD * 2, height - CONTENT_TOP - PAD),
+      `<path d="M${left} ${floor}H${width - left}" stroke="${INK.track}" stroke-width="1.5"/>`,
+      marks,
+      words,
+    ]),
     width,
     height,
   }
@@ -422,33 +451,46 @@ export const addBuilding = (city: readonly Building[], files: number, tests: 'pa
   [...city, { floors: Math.max(1, Math.min(8, files)), state: tests === 'passed' ? ('flag' as const) : tests === 'failed' ? ('fire' as const) : ('plain' as const) }].slice(-24)
 
 export const citySvg = (city: readonly Building[], isMoving: boolean): { source: string; width: number; height: number } => {
-  const width = 600
-  const height = 260
-  const each = (width - 20) / 24
+  const width = PANEL_WIDTH
+  const height = 320
+  const inner = width - PAD * 2
+  const floor = height - PAD - 18
+  const each = (inner - 12) / 24
   const blocks = city
     .map((b, i) => {
-      const w = each - 3
-      const h = 24 + b.floors * 20
-      const x = 10 + i * each
-      const top = 236 - h
-      const windows = Array.from({ length: b.floors }, (_, f) => `<rect class="w${(i + f) % 3}" x="${(x + 4).toFixed(1)}" y="${top + 8 + f * 20}" width="${(w - 8).toFixed(1)}" height="8" rx="1.5" fill="#ffd98a" fill-opacity="${(i + f) % 4 === 0 ? '0.25' : '0.85'}"/>`).join('')
+      const w = each - 2
+      const h = 22 + b.floors * 18
+      const x = PAD + 6 + i * each
+      const top = floor - h
+      const windows = Array.from({ length: b.floors }, (_, f) => `<rect class="w${(i + f) % 3}" x="${(x + 3).toFixed(1)}" y="${top + 7 + f * 18}" width="${Math.max(2, w - 6).toFixed(1)}" height="7" rx="1.5" fill="${INK.gold}" fill-opacity="${(i + f) % 4 === 0 ? '0.25' : '0.85'}"/>`).join('')
       const mark =
         b.state === 'flag'
-          ? `<path d="M${(x + w / 2).toFixed(1)} ${top}v-16l12 5-12 5" stroke="#4ee59a" stroke-width="2" fill="#4ee59a"/>`
+          ? `<path d="M${(x + w / 2).toFixed(1)} ${top}v-15l11 4.5-11 4.5" stroke="${INK.teal}" stroke-width="2" fill="${INK.teal}"/>`
           : b.state === 'fire'
-            ? `<path class="f" d="M${(x + 3).toFixed(1)} ${top}q4-22 ${(w / 2 - 3).toFixed(1)}-8q4-20 ${(w / 2 - 3).toFixed(1)}8Z" fill="#ff7a45"/>`
+            ? `<path class="f" d="M${(x + 2).toFixed(1)} ${top}q3-20 ${(w / 2 - 2).toFixed(1)}-7q3-18 ${(w / 2 - 2).toFixed(1)}7Z" fill="${INK.coral}"/>`
             : ''
 
-      return `<rect x="${x.toFixed(1)}" y="${top}" width="${w.toFixed(1)}" height="${h}" rx="3" fill="${i % 2 === 0 ? '#27305e' : '#323a6e'}"/>${windows}${mark}`
+      return `<rect x="${x.toFixed(1)}" y="${top}" width="${w.toFixed(1)}" height="${h}" rx="3" fill="${i % 2 === 0 ? INK.track : INK.raised}"/>${windows}${mark}`
     })
     .join('')
   const motion = isMoving
     ? '<style>.w0{animation:t 5s ease-in-out infinite}.w1{animation:t 7s ease-in-out infinite}.f{animation:t 0.9s ease-in-out infinite}@keyframes t{50%{opacity:0.35}}@media (prefers-reduced-motion:reduce){.w0,.w1,.f{animation:none}}</style>'
     : ''
-  const stars = Array.from({ length: 26 }, (_, i) => `<circle cx="${(i * 97) % 590 + 5}" cy="${(i * 41) % 90 + 8}" r="1.1" fill="#ffffff" fill-opacity="0.6"/>`).join('')
+  const stars = Array.from({ length: 22 }, (_, i) => `<circle cx="${PAD + 8 + ((i * 97) % (inner - 16))}" cy="${CONTENT_TOP + 10 + ((i * 41) % 70)}" r="1.1" fill="#ffffff" fill-opacity="0.6"/>`).join('')
+  const flags = city.filter(b => b.state === 'flag').length
+  const fires = city.filter(b => b.state === 'fire').length
 
   return {
-    source: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">${motion}<rect width="${width}" height="${height}" rx="16" fill="#0b0f26"/>${stars}<circle cx="540" cy="40" r="16" fill="#e8ecff"/>${blocks}<rect x="0" y="236" width="${width}" height="24" fill="#151a3a"/></svg>`,
+    source: designSvg(width, height, [
+      motion,
+      frame('ct', width, height, { isMoving }),
+      heading('Code city', city.length === 0 ? 'A building for each task that edits files' : `${city.length} ${city.length === 1 ? 'building' : 'buildings'} · ${flags} passing · ${fires} on fire`),
+      card(PAD, CONTENT_TOP, inner, height - CONTENT_TOP - PAD),
+      stars,
+      `<circle cx="${width - PAD - 30}" cy="${CONTENT_TOP + 30}" r="13" fill="${INK.sub}"/>`,
+      blocks,
+      `<rect x="${PAD}" y="${floor}" width="${inner}" height="18" fill="${INK.track}"/><rect x="${PAD}" y="${floor}" width="${inner}" height="2" fill="url(#cta)"/>`,
+    ]),
     width,
     height,
   }
@@ -494,27 +536,42 @@ export const todoText = (list: readonly Todo[]): string =>
 
 // ------------------------------------------------------------------ the garden
 
-const PETALS = ['#ff7aa8', '#ffd166', '#9d8cff', '#6ee7c8', '#ff9a5c']
+const PETALS = [INK.pink, INK.gold, INK.violet, INK.teal, INK.coral]
 
 /** One flower for each finished task, up to forty on screen. */
 export const gardenSvg = (count: number, isMoving: boolean): { source: string; width: number; height: number } => {
+  const width = PANEL_WIDTH
+  const height = 300
+  const inner = width - PAD * 2
+  const PER_ROW = 14
+  const spacing = (inner - 24) / (PER_ROW - 1)
   const flowers = Array.from({ length: Math.min(40, count) }, (_, i) => {
-    const x = 24 + (i % 20) * 29 + ((i * 7) % 11)
-    const base = i < 20 ? 196 : 224
-    const tall = 34 + ((i * 37) % 5) * 11
+    const row = Math.floor(i / PER_ROW)
+    const x = Math.round(PAD + 12 + (i % PER_ROW) * spacing + (row % 2) * (spacing / 2))
+    const base = height - PAD - 52 + row * 16
+    const tall = 30 + ((i * 37) % 5) * 9
     const top = base - tall
     const color = PETALS[i % PETALS.length]
-    const petals = [0, 72, 144, 216, 288].map(a => `<ellipse cx="${x}" cy="${top - 7}" rx="4.5" ry="7" fill="${color}" transform="rotate(${a} ${x} ${top})"/>`).join('')
+    const petals = [0, 72, 144, 216, 288].map(a => `<ellipse cx="${x}" cy="${top - 6}" rx="3.8" ry="6" fill="${color}" transform="rotate(${a} ${x} ${top})"/>`).join('')
 
-    return `<g class="s${i % 3}"><path d="M${x} ${base}Q${x + 6} ${base - tall / 2} ${x} ${top}" stroke="#4f9a64" stroke-width="2.5" fill="none"/>${petals}<circle cx="${x}" cy="${top}" r="3.6" fill="#fff3c4"/></g>`
+    return `<g class="s${i % 3}"><path d="M${x} ${base}Q${x + 5} ${base - tall / 2} ${x} ${top}" stroke="#4f9a64" stroke-width="2.2" fill="none"/>${petals}<circle cx="${x}" cy="${top}" r="3.2" fill="#fff3c4"/></g>`
   }).join('')
   const motion = isMoving
     ? '<style>.s0,.s1,.s2{transform-box:fill-box;transform-origin:bottom}.s0{animation:w 5s ease-in-out infinite}.s1{animation:w 6.5s ease-in-out infinite}.s2{animation:w 8s ease-in-out infinite}@keyframes w{50%{transform:rotate(3.5deg)}}@media (prefers-reduced-motion:reduce){.s0,.s1,.s2{animation:none}}</style>'
     : ''
+  const hill = `M${PAD} ${height - PAD - 70}Q${PAD + inner * 0.3} ${height - PAD - 92} ${PAD + inner / 2} ${height - PAD - 72}T${PAD + inner} ${height - PAD - 76}V${height - PAD - 12}Q${PAD + inner} ${height - PAD} ${PAD + inner - 12} ${height - PAD}H${PAD + 12}Q${PAD} ${height - PAD} ${PAD} ${height - PAD - 12}Z`
 
   return {
-    source: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 250" width="620" height="250">${motion}<rect width="620" height="250" rx="16" fill="#102434"/><circle cx="566" cy="46" r="20" fill="#ffe7a8"/><path d="M0 190Q160 160 320 188T620 184V250H0Z" fill="#1e4434"/>${flowers}</svg>`,
-    width: 620,
-    height: 250,
+    source: designSvg(width, height, [
+      motion,
+      frame('gd', width, height, { isMoving, glow: '#1D9E75' }),
+      heading('Task garden', count === 0 ? 'A flower for each finished task' : `${count} ${count === 1 ? 'flower' : 'flowers'}${count > 40 ? ', the newest 40 shown' : ''}`),
+      card(PAD, CONTENT_TOP, inner, height - CONTENT_TOP - PAD),
+      `<circle cx="${width - PAD - 30}" cy="${CONTENT_TOP + 30}" r="14" fill="${INK.gold}" fill-opacity="0.9"/>`,
+      `<path d="${hill}" fill="#1e4434"/>`,
+      flowers,
+    ]),
+    width,
+    height,
   }
 }

@@ -170,7 +170,7 @@ const secondOpinion = async (d: Dollar) => {
 
 /** Which files a rewind to before one reply would touch: that turn's and every later one's. */
 const copiesFrom = (tail: string): Map<string, { before: string | null; after: string }> => {
-  const at = history.findIndex(h => h.tail === tail)
+  const at = history.findLastIndex(entry => entry.tail === tail)
   const all = new Map<string, { before: string | null; after: string }>()
 
   for (const entry of at < 0 ? [] : history.slice(at)) {
@@ -445,7 +445,10 @@ export const register: Register = on => {
       }
     }
     const at = await $.clock.now()
-    const nextDay = addToDay(await read($, day), dayOf(at), { files: [...turnFiles].map(baseName), failed: turnFailed, ask })
+    const stored = (await $.store.get('day').catch(() => undefined)) as Day | undefined
+    const mine = await read($, day)
+    const base = stored !== undefined && stored.date === mine.date && (stored.turns ?? 0) > (mine.turns ?? 0) ? stored : mine
+    const nextDay = addToDay(base, dayOf(at), { files: [...turnFiles].map(baseName), failed: turnFailed, ask })
     await update($, day, () => nextDay)
     await $.store.set('day', nextDay)
 
@@ -457,15 +460,18 @@ export const register: Register = on => {
 
       // put in the box only, and only into an empty one: the person sends it
       if (box !== null && box.text === '') {
-        await $.prompt.fill({ text: upNext, mode: 'replace' })
-        await update($, queue, list => list.slice(1))
+        const put = await $.prompt.fill({ text: upNext, mode: 'replace' }).catch(() => null)
+
+        if (put?.isFilled === true) {
+          await update($, queue, list => list.slice(1))
+        }
       }
     }
     await advise($)
     const question = closingQuestion(e.answer)
 
     if (question !== null && e.durationMs >= 60_000 && (await isOn($, 'speak'))) {
-      await $.audio.speak(question).catch(() => undefined)
+      void $.audio.speak(question).catch(() => undefined)
     }
 
     return next(e)

@@ -1,3 +1,4 @@
+import { TESTS } from './register'
 import { expect, mock, test } from 'claude-code/testing'
 
 import { CHEER_MS, blendColor, popFrame, shimmerFrame, springIsLive, springStep, staggerShown, statusFrame } from './frames'
@@ -492,4 +493,14 @@ test('turning motion off mid-animation freezes every value at its final state', 
   expect(statuses[statuses.length - 1]).toBe('▸ Bash: ls')
   await clock.advance(3100)
   expect(statuses[statuses.length - 1]).toBeUndefined()
+})
+
+test('only commands that run a test runner count as test runs', async () => {
+  for (const command of ['npm test', 'cd app && pytest -q', 'CI=1 npx vitest run', 'make check', 'go test ./...']) {
+    expect(TESTS.test(command)).toBe(true)
+  }
+
+  for (const command of ['cat jest.config.js', 'npm i -D vitest', 'rg pytest', 'echo "npm test"']) {
+    expect(TESTS.test(command)).toBe(false)
+  }
 })

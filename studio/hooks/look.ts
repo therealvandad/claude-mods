@@ -1,6 +1,8 @@
 // The pictures that head the What's new and Go panels. Text beside them stays the app's own, so it follows
 // the theme; the banner is dark in every theme and carries its own light text.
 
+import { accent, INK } from './design'
+
 export type Picture = { source: string; width: number; height: number }
 export type Stat = { n: number; label: string; color: string }
 export type BannerExtra = { stats?: readonly Stat[]; bars?: readonly number[]; isMoving?: boolean }
@@ -21,7 +23,7 @@ export const GROUP_COLORS: Record<string, string> = {
   'Focus and quiet': '#D85A30',
 }
 
-export const STAT_COLORS: Record<string, string> = { New: '#9FE1CB', Fixed: '#FAC775', Changed: '#85B7EB' }
+export const STAT_COLORS: Record<string, string> = { New: INK.teal, Fixed: INK.gold, Changed: INK.blue }
 
 export const colorOf = (group: string): string => GROUP_COLORS[group] ?? '#888780'
 
@@ -81,7 +83,7 @@ const aurora = (id: string, width: number, height: number, isMoving: boolean): s
     ? `<g opacity="0"><path d="M${width - 10} 4l34-17" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/><circle cx="${width - 10}" cy="4" r="2.6" fill="#ffffff"/><animateTransform attributeName="transform" type="translate" values="0 0;-190 95;-190 95" keyTimes="0;0.16;1" dur="5.5s" repeatCount="indefinite"/><animate attributeName="opacity" values="1;0.9;0;0" keyTimes="0;0.12;0.17;1" dur="5.5s" repeatCount="indefinite"/></g>`
     : ''
 
-  return `<defs>${shades}<clipPath id="${id}clip"><rect width="${width}" height="${height}" rx="16"/></clipPath></defs><g clip-path="url(#${id}clip)"><rect width="${width}" height="${height}" fill="#14122b"/>${lights}${stars}${shooting}</g>`
+  return `<defs>${shades}<clipPath id="${id}clip"><rect width="${width}" height="${height}" rx="16"/></clipPath></defs><g clip-path="url(#${id}clip)"><rect width="${width}" height="${height}" fill="${INK.ground}"/>${lights}${stars}${shooting}</g>`
 }
 
 export const bannerSvg = (title: string, subtitle: string, extra: BannerExtra = {}): Picture => {
@@ -90,14 +92,13 @@ export const bannerSvg = (title: string, subtitle: string, extra: BannerExtra = 
   const hasBars = bars.some(n => n > 0)
   const height = hasBars ? 210 : stats.length > 0 ? 148 : 96
   const id = `nb${title.replace(/[^a-z]/gi, '').toLowerCase()}`
-  const stripe = ['#5DCAA5', '#7F77DD', '#D4537E']
-    .map((color, i) => `<rect x="${18 + i * 40}" y="14" width="34" height="5" rx="2.5" fill="${color}"/>`)
-    .join('')
+  // the same accent stripe along the top as every other panel
+  const stripe = `<defs>${accent(id)}</defs><rect width="${width}" height="4" fill="url(#${id}a)" clip-path="url(#${id}clip)"/>`
   const numbers = stats
     .map((s, i) => {
       const x = 18 + i * 86
 
-      return `<text x="${x}" y="115" ${FONT} font-size="28" font-weight="700" fill="${s.color}">${Math.round(s.n)}</text><text x="${x}" y="134" ${FONT} font-size="13" fill="#CECBF6">${safe(s.label, 12)}</text>`
+      return `<text x="${x}" y="115" ${FONT} font-size="28" font-weight="700" fill="${s.color}">${Math.round(s.n)}</text><text x="${x}" y="134" ${FONT} font-size="13" fill="${INK.sub}">${safe(s.label, 12)}</text>`
     })
     .join('')
   const most = Math.max(1, ...bars)
@@ -110,13 +111,13 @@ export const bannerSvg = (title: string, subtitle: string, extra: BannerExtra = 
             ? `<animate attributeName="height" from="0" to="${tall}" dur="0.7s" fill="freeze"/><animate attributeName="y" from="184" to="${184 - tall}" dur="0.7s" fill="freeze"/>`
             : ''
 
-          return `<rect x="${18 + i * 23.5}" y="${184 - tall}" width="18" height="${tall}" rx="3" fill="${n === 0 ? '#3C3489' : '#AFA9EC'}">${grow}</rect>`
+          return `<rect x="${18 + i * 23.5}" y="${184 - tall}" width="18" height="${tall}" rx="3" fill="${n === 0 ? INK.track : INK.blue}">${grow}</rect>`
         })
-        .join('') + `<text x="18" y="201" ${FONT} font-size="11" fill="#AFA9EC">commits per day, last ${DAYS_SHOWN} days</text>`
+        .join('') + `<text x="18" y="201" ${FONT} font-size="11" fill="${INK.muted}">commits per day, last ${DAYS_SHOWN} days</text>`
     : ''
 
   return {
-    source: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">${aurora(id, width, height, isMoving)}${stripe}<text x="18" y="53" ${FONT} font-size="28" font-weight="700" fill="#ffffff">${safe(title, 22)}</text><text x="18" y="76" ${FONT} font-size="14" fill="#CECBF6">${safe(subtitle, 46)}</text>${numbers}${chart}</svg>`,
+    source: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">${aurora(id, width, height, isMoving)}${stripe}<text x="18" y="53" ${FONT} font-size="28" font-weight="700" fill="${INK.text}">${safe(title, 22)}</text><text x="18" y="76" ${FONT} font-size="14" fill="${INK.sub}">${safe(subtitle, 46)}</text>${numbers}${chart}</svg>`,
     width,
     height,
   }

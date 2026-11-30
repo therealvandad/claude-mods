@@ -406,6 +406,7 @@ const playSounds = async (d: Dollar) => {
 
 const askAgain = async (d: Dollar, what: 'simpler' | 'shorter' | 'translate' | 'missed') => {
   const { language } = await read(d, latest)
+
   await fill(d, askFor(what, language))
 }
 
@@ -631,6 +632,7 @@ export const register: Register = (on, options) => {
 
     // not waited for, so the question is not held back while the tone plays
     if (e.agentId === undefined && needsYou(e.tool, input) && isShown(await read($, show), 'needs')) {
+      rung.add('needs')
       void ring($, 'needs').catch(() => undefined)
     }
     const ran = await next(e)
@@ -716,8 +718,8 @@ export const register: Register = (on, options) => {
       await update($, footers, list => [...list, { tail, line, extra }].slice(-30))
     }
 
-    if (isShown(how, 'sound') && e.durationMs >= SOUND_TURN_MS) {
-      await ring($, 'done').catch(() => undefined)
+    if (isShown(how, 'sound') && e.durationMs >= SOUND_TURN_MS && !rung.has('needs')) {
+      void ring($, 'done').catch(() => undefined)
     }
 
     if (lastAsk !== '' || files.length > 0) {

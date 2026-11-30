@@ -16,9 +16,11 @@ export type Saved = {
   slayer: boolean
   /** the 100th-task card has been shown */
   century: boolean
+  /** experience from quests and weekly challenges */
+  extra: number
 }
 
-export const NOTHING_YET: Saved = { bonus: 0, lastDay: 0, run: 0, best: 0, night: false, early: false, slayer: false, century: false }
+export const NOTHING_YET: Saved = { bonus: 0, lastDay: 0, run: 0, best: 0, night: false, early: false, slayer: false, century: false, extra: 0 }
 
 export const savedOf = (v: unknown): Saved => {
   const raw = (typeof v === 'object' && v !== null ? v : {}) as Record<string, unknown>
@@ -33,6 +35,7 @@ export const savedOf = (v: unknown): Saved => {
     early: raw.early === true,
     slayer: raw.slayer === true,
     century: raw.century === true,
+    extra: count(raw.extra),
   }
 }
 
@@ -63,7 +66,7 @@ export const record = (s: Saved, done: Finished): Saved => {
 
 export const runNow = (s: Saved, today: number): number => (s.run > 0 && today - s.lastDay <= 1 ? s.run : 0)
 
-export const xpOf = (tasks: number, s: Saved): number => tasks * 10 + s.bonus * 5
+export const xpOf = (tasks: number, s: Saved): number => tasks * 10 + s.bonus * 5 + s.extra
 /** The experience at which a level starts: each level needs 100 more than the one before. */
 export const levelStart = (level: number): number => 50 * level * (level - 1)
 export const levelOf = (xp: number): number => {
@@ -115,7 +118,7 @@ export const gained = (before: { tasks: number; saved: Saved }, after: { tasks: 
 
 // ------------------------------------------------------------------ pictures
 
-const FONT = 'font-family="-apple-system, Segoe UI, sans-serif"'
+export const FONT = 'font-family="-apple-system, Segoe UI, sans-serif"'
 
 // drawn in a 24 by 24 box
 const ICONS: Record<Icon, string> = {
@@ -133,13 +136,13 @@ const ICONS: Record<Icon, string> = {
 }
 
 // starts hidden only where movement runs: without it the element is simply there
-const enter = (delay: number, inner: string) => {
+export const enter = (delay: number, inner: string) => {
   const timing = `keyTimes="0;${(delay / (delay + 0.4)).toFixed(3)};1" dur="${(delay + 0.4).toFixed(2)}s" fill="freeze"`
 
   return `<g><animate attributeName="opacity" values="0;0;1" ${timing}/><animateTransform attributeName="transform" type="translate" values="0 12;0 12;0 0" ${timing}/>${inner}</g>`
 }
 
-const text = (x: number, y: number, size: number, color: string, said: string, extra = '') => `<text x="${x}" y="${y}" font-size="${size}" fill="${color}" ${FONT} ${extra}>${said}</text>`
+export const text = (x: number, y: number, size: number, color: string, said: string, extra = '') => `<text x="${x}" y="${y}" font-size="${size}" fill="${color}" ${FONT} ${extra}>${said}</text>`
 
 const COLUMNS = 3
 const CELL = { width: 104, height: 92, gap: 8, left: 16, top: 178 }

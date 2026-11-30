@@ -52,8 +52,8 @@ const PULSE_LIVE_MS = 700
 const TIMER_STEPS = 16
 const STALE_RUN_MS = 10 * 60_000
 const MAX_RUNS = 80
-const TESTS =
-  /\b(npm (run )?test|npm t|yarn test|pnpm test|bun test|jest|vitest|pytest|mocha|cargo test|go test|rspec|phpunit|dotnet test|mvn test|gradle test|make test)\b/
+export const TESTS =
+  /(^|&&|;|\||\n)\s*(\w+=\S*\s+)*(npx\s+)?(npm (run )?test|npm t|yarn (run )?test|pnpm (run )?test|bun (run )?test|jest|vitest|pytest|python3? -m (pytest|unittest)|mocha|cargo test|go test|swift test|rspec|phpunit|dotnet test|mvn test|gradle test|\.\/gradlew test|make (test|check))\b/
 
 let motionOn = true
 let ticker: Timer | undefined
@@ -67,6 +67,7 @@ let staticClear: Timer | undefined
 let entry: { text: string; at: number } | undefined
 let painted: string | undefined
 let turnTools: Record<string, number> = {}
+let callsSeen = 0
 
 // ---- the one shared ticker ----------------------------------------------------
 // It starts when something needs frames and stops itself when nothing does.
@@ -515,6 +516,7 @@ export const register: Register = on => {
   })
 
   on('session.start', async ($, e, next) => {
+    callsSeen = 0
     motionOn = isStoredOn(await $.store.get('motion'))
     await update($, isOnA, () => motionOn)
     await $.command
@@ -547,7 +549,10 @@ export const register: Register = on => {
     await update($, runs, m =>
       trimRuns({ ...m, [id]: { tool: e.tool, startedAt: t, doneAt: 0, isTest, popUntil: 0, cheerUntil: 0 } }),
     )
-    await retarget($, 'calls', ((await read($, gauges)).calls?.to ?? 0) + 1, t)
+    // counted after the read, so calls that start together each add one
+    const seen = (await read($, gauges)).calls?.to ?? 0
+    callsSeen = Math.max(callsSeen, seen) + 1
+    await retarget($, 'calls', callsSeen, t)
     await update($, pulse, () => ({ until: motionOn ? t + PULSE_LIVE_MS : 0, tool: e.tool }))
     const detail = detailOf(input)
     showStatus($, detail === '' ? e.tool : `${e.tool}: ${detail}`, t)
@@ -561,6 +566,9 @@ export const register: Register = on => {
   }).catch(($, e, next) => next(e))
 
   on('turn.complete', async ($, e, next) => {
+    if (e.agentId !== undefined) {
+      return next(e)
+    }
     await refreshUsage($)
     const items = Object.entries(turnTools)
       .sort((a, b) => b[1] - a[1])

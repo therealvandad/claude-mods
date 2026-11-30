@@ -906,7 +906,7 @@ export const CATALOG: readonly CatalogMod[] = [
   },
   {
     "name": "cockpit",
-    "version": "0.17.0",
+    "version": "0.18.0",
     "description": "One tabbed cockpit pane (overview, tool timeline, files, todo, history, errors, links, palette) plus a git/spend band, forecasts, shelves and pins",
     "help": "cockpit",
     "helpDesc": "Open the cockpit pane: /cockpit [overview|timeline|files|todo|history|errors|links|palette]",
@@ -1993,7 +1993,7 @@ export const CATALOG: readonly CatalogMod[] = [
   },
   {
     "name": "helpers",
-    "version": "0.8.0",
+    "version": "0.9.0",
     "description": "Quiet helpers: plain-words approvals, delete preview, secret, commit and upload guards, changes and steps panels, time and cost under replies, welcome-back summary, right-click extras, notes and /quietmode",
     "help": "helpers",
     "helpDesc": "Helpers: switches, changes, steps and notes. /helpers allow-commit lets one held commit through",
@@ -2387,7 +2387,7 @@ export const CATALOG: readonly CatalogMod[] = [
   },
   {
     "name": "mod-manager",
-    "version": "0.22.0",
+    "version": "0.25.0",
     "description": "Front door for a collection of mods and other Claude plugins: catalog, installed list, bundles, remote update check, and install/enable/disable/update/uninstall command lines you can copy or run after a two-step confirm; a Features tab turns each mod's pop-up…",
     "help": "mm",
     "helpDesc": "Mod manager: open the pane and list every command",
@@ -2462,7 +2462,7 @@ export const CATALOG: readonly CatalogMod[] = [
   },
   {
     "name": "motion",
-    "version": "0.3.0",
+    "version": "0.4.0",
     "description": "Calm motion for the interface: eased gauges, number tickers, status typing and pulse, tool-row shimmer and check pops, spring timer ring, idle breathing, test celebration, and a /motion on|off switch",
     "help": "motion",
     "helpDesc": "Motion on/off: /motion on|off|demo|timer <minutes>",
@@ -3187,7 +3187,7 @@ export const CATALOG: readonly CatalogMod[] = [
   },
   {
     "name": "settings",
-    "version": "0.4.0",
+    "version": "0.5.0",
     "description": "Shared look-and-feel settings (accent, density, icons, preset) and per-mod feature switches (pop-ups, sounds, status line, rows above the prompt) that other mods can read; /cfg to change them",
     "help": "cfg",
     "helpDesc": "Shared look and feel and per-mod feature switches: /cfg preset calm|focus|full, /cfg accent|density|icons <value>, /cfg…",
@@ -3204,7 +3204,7 @@ export const CATALOG: readonly CatalogMod[] = [
   },
   {
     "name": "sidekick",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "description": "Claim checker, loose ends, standing rules, prompt queue, daily summary, project card, running servers, file rewind, sensitive-file and branch warnings, right-click teach and prove",
     "help": "sidekick",
     "helpDesc": "Loose ends, rules, queue, today, project card, servers and rewind",
@@ -3388,7 +3388,7 @@ export const CATALOG: readonly CatalogMod[] = [
   },
   {
     "name": "studio",
-    "version": "0.14.0",
+    "version": "0.17.0",
     "description": "A whiteboard Claude can draw on, a creature above the message box, a task board, before and after views, a note of installs, deletes and websites, a morning briefing and optional reply summaries",
     "help": "studio",
     "helpDesc": "Task board, before and after, what changed, briefing",
@@ -3470,7 +3470,7 @@ export const CATALOG: readonly CatalogMod[] = [
       },
       {
         "name": "trophies",
-        "desc": "Your badge wall, level and streaks"
+        "desc": "Profile card, daily quests, records and badges"
       }
     ],
     "features": []

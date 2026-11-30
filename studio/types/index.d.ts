@@ -42,9 +42,26 @@ declare module 'claude-code' {
       tally: Shaped<{
         tasks: number
         today: number
-        saved: { bonus: number; lastDay: number; run: number; best: number; night: boolean; early: boolean; slayer: boolean; century: boolean }
+        saved: { bonus: number; lastDay: number; run: number; best: number; night: boolean; early: boolean; slayer: boolean; century: boolean; extra: number }
+        quests: {
+          day: number
+          dayTasks: number
+          tests: boolean
+          commit: boolean
+          docs: boolean
+          week: number
+          weekTasks: number
+          weekPassed: number
+          weekDays: number
+          weekLastDay: number
+          weekPaid: boolean
+          bestDay: number
+          longestMs: number
+          mostFiles: number
+        }
       }>
       trophy: boolean
+      trophyTab: 'profile' | 'quests' | 'records' | 'badges'
       under: Shaped<{ tail: string; short: string; trail: string }[]>
     }
   }

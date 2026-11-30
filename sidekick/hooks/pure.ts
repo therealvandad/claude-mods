@@ -47,7 +47,11 @@ export const keyOf = (text: string): string => {
 
 export const tailOf = (text: string): string => text.replace(/\s+/g, ' ').trim().slice(-70)
 
-export const dayOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10)
+export const dayOf = (ms: number): string => {
+  const date = new Date(ms)
+
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
 
 /** Prose only: code blocks and quoted lines are not claims. */
 const sentences = (text: string): string[] =>

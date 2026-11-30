@@ -4,7 +4,7 @@ import type { ElementTable, Hook, Register } from 'claude-code'
 import type { SwitchView } from './pure'
 import type { Bundles, CliState, Installed, InstalledState, LogEntry, Pending, RemoteResult, Step, Tab } from '../types'
 import { CATALOG } from './catalog'
-import { coverSvg, FEATURED, GROUPS, offerOf, PER_PAGE, shelf, storeBannerSvg } from './store'
+import { coverSvg, FEATURED, GROUPS, isProtected, offerOf, PER_PAGE, shelf, storeBannerSvg } from './store'
 import type { Status } from './store'
 import {
   BUNDLE_RE,
@@ -258,7 +258,7 @@ const openStore = async ($: Dollar) => {
 const flipStoreMotion = async ($: Dollar) => {
   const isMoving = !(await read($, storeA)).isMoving
   await setStore($, { isMoving })
-  await $.store.set('storeMotion', isMoving)
+  await $.store.set('storeMotion', isMoving).catch(() => undefined)
 }
 
 // ------------------------------------------------------------------ loading and resetting
@@ -389,6 +389,9 @@ const confirmPending = async ($: Dollar): Promise<string> => {
   if (state === 'none' || p === null) {
     return 'Nothing is pending. Start with /mmdo <verb> <name>.'
   }
+  if (isRunning && state !== 'expired') {
+    return 'Another action is still running. Yours is still waiting: type /mmdo confirm again when it ends.'
+  }
   // A pending action is single use, however the run ends.
   await update($, pendingA, () => null)
 
@@ -453,7 +456,7 @@ const confirmPending = async ($: Dollar): Promise<string> => {
     await refreshInstalled($)
   }
   const summary = failed ? `mod-manager: ${p.label} failed (see /mmdo output or the Log tab)` : `mod-manager: ${p.label} done`
-  $.ui.toast(summary, { timeoutMs: 6000 })
+  void $.ui.toast(summary, { timeoutMs: 6000 })
 
   return out.join('\n')
 }
@@ -895,7 +898,7 @@ export const register: Register = on => {
     return (
       <Box flexDirection="column">
         <Box marginBottom="sm" gap="sm">
-          <Button key="open-settings" label="All settings" onPress={() => $.ui.open({ id: 'mod-settings', title: 'Mod manager' })} />
+          <Button key="open-settings" label="All settings" onPress={() => $.ui.open({ id: 'mod-settings', title: 'All settings' }).catch(() => undefined)} />
           <Button key="open-store" label="Mod store" variant="primary" onPress={() => openStore($)} />
         </Box>
         {await next(e)}
@@ -992,7 +995,7 @@ export const register: Register = on => {
         </Box>
       )
     }
-    const mods = state.query === '' ? shelf(CATALOG, state.group, status) : searchCatalog(CATALOG, state.query, 40)
+    const mods = state.query.trim() === '' ? shelf(CATALOG, state.group, status) : searchCatalog(CATALOG, state.query, 40)
     const pages = Math.max(1, Math.ceil(mods.length / PER_PAGE))
     const page = Math.min(state.page, pages - 1)
     const seen = mods.slice(page * PER_PAGE, (page + 1) * PER_PAGE)
@@ -1011,7 +1014,7 @@ export const register: Register = on => {
           ))}
         </Box>
         {top}
-        {state.query === '' && state.group === 'all' && page === 0 && (
+        {state.query.trim() === '' && state.group === 'all' && page === 0 && (
           <Box key="store-featured" flexDirection="column" borderStyle="round" borderColor="claude" hover={{ borderColor: 'success' }} paddingX="md" paddingY="xs">
             <Text dimColor>Featured bundle</Text>
             <Text size="title" weight="bold">{feature.title}</Text>
@@ -1170,7 +1173,7 @@ export const register: Register = on => {
       const have = findInstalled(list, name)
       const base = mod?.name ?? have?.name ?? name
       const status = statusOf(list, base)
-      const offered = VERBS.filter(v => !((v === 'disable' || v === 'uninstall') && base === SELF))
+      const offered = VERBS.filter(v => !((v === 'disable' || v === 'uninstall') && isProtected(base)))
 
       return (
         <Box flexDirection="column" borderStyle="round" borderColor="subtle" paddingX="sm" gap="xs">
@@ -1258,7 +1261,7 @@ export const register: Register = on => {
                 <Text mono color={chip.color}>
                   {chip.text.padEnd(4)}
                 </Text>
-                <Button key={`isel-${i.id}`} label={i.id === selected ? `[${i.id}]` : i.id} onPress={() => update($, selectedA, () => i.id)} />
+                <Button key={`isel-${i.id}-${i.scope}`} label={i.id === selected ? `[${i.id}]` : i.id} onPress={() => update($, selectedA, () => i.id)} />
                 <Text dimColor mono>{`${i.version === '' ? '?' : i.version} ${i.scope}`}</Text>
               </Box>
             )
@@ -1297,6 +1300,8 @@ export const register: Register = on => {
                   <Text weight="semibold">{r.mod.name}</Text>
                   {r.locked ? (
                     <Text dimColor>always on: a safety mod's messages cannot be muted</Text>
+                  ) : r.isOwn ? (
+                    <Button key={`ft-own-${r.mod.name}`} label="Its switches are in All settings" onPress={() => $.ui.open({ id: 'mod-settings', title: 'All settings' }).catch(() => undefined)} />
                   ) : (
                     r.universal.map(s => <Button key={`ft-${s.id}`} label={`${s.label} ${s.on ? 'On' : 'Off'}${s.changed ? '*' : ''}`} onPress={() => toggleFeature($, s)} />)
                   )}

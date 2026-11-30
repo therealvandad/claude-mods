@@ -13,6 +13,7 @@ import {
   chartSvg,
   citySvg,
   compare,
+  branchOf,
   dayOf,
   DEFAULT_OFF,
   drawingOf,
@@ -51,6 +52,8 @@ import type { Creature } from './creatures'
 import { DEFAULT_NAME, HATS, hatOf, isUnlocked, justUnlocked, nameOf, walkSvg } from './hats'
 import { badgesOf, dayNumber, gained, levelOf, NOTHING_YET, record, runNow, savedOf, trophySvg, wallSvg, xpOf } from './badges'
 import type { Saved } from './badges'
+import { advance, challengeOf, DAILY, isCommitCommand, isDocsPath, NO_QUESTS, profileSvg, questsOf, questsSvg, recordsSvg, rolled, spanOf, titleOf } from './quests'
+import type { Quests } from './quests'
 import type { Hat } from './hats'
 import type { Building, Card, Chart, Compared, Drawing, Mood, Todo, Touched } from './pure'
 
@@ -114,8 +117,15 @@ const progress = atom({ plugin: 'studio', key: 'progress' } as const, IDLE as Pr
 const creature = atom({ plugin: 'studio', key: 'creature' } as const, 'pip' as Creature)
 const friend = atom({ plugin: 'studio', key: 'friend' } as const, { name: DEFAULT_NAME, hat: 'none' as Hat, tasks: 0, isPetted: false }, { shape: 'friend-1' })
 const pinned = atom({ plugin: 'studio', key: 'pinned' } as const, false)
-const tally = atom({ plugin: 'studio', key: 'tally' } as const, { tasks: 0, today: 0, saved: NOTHING_YET as Saved }, { shape: 'tally-1' })
+const tally = atom({ plugin: 'studio', key: 'tally' } as const, { tasks: 0, today: 0, saved: NOTHING_YET as Saved, quests: NO_QUESTS as Quests }, { shape: 'tally-2' })
 const trophy = atom({ plugin: 'studio', key: 'trophy' } as const, false)
+const trophyTab = atom({ plugin: 'studio', key: 'trophyTab' } as const, 'profile' as 'profile' | 'quests' | 'records' | 'badges')
+const TROPHY_TABS = [
+  ['profile', 'Profile'],
+  ['quests', 'Quests'],
+  ['records', 'Records'],
+  ['badges', 'Badges'],
+] as const
 const under = atom({ plugin: 'studio', key: 'under' } as const, [] as { tail: string; short: string; trail: string }[], { shape: 'under-1' })
 
 // This turn only; nothing redraws when these change.
@@ -126,13 +136,24 @@ let turnTouched: Touched = NOTHING
 let turnFiles = new Set<string>()
 let turnTests: 'passed' | 'failed' | 'none' = 'none'
 let turnSawFailure = false
+// for the quests and records
+let turnCommitted = false
+let turnDocs = false
+let turnMs = 0
 let focusTimer: { cancel: () => unknown } | undefined
 let breakTimer: { cancel: () => unknown } | undefined
 let tickTimer: { cancel: () => unknown } | undefined
 let lingerTimer: { cancel: () => unknown } | undefined
 let petTimer: { cancel: () => unknown } | undefined
+let sleepTimer: { cancel: () => unknown } | undefined
 
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
+// stored buildings, keeping only well-formed ones
+const cityOf = (v: unknown): Building[] =>
+  (Array.isArray(v) ? v : [])
+    .filter((b): b is Building => typeof b === 'object' && b !== null && Number.isFinite((b as Building).floors) && (b as Building).floors > 0)
+    .map((b): Building => ({ floors: Math.min(12, Math.round(b.floors)), state: b.state === 'flag' || b.state === 'fire' ? b.state : 'plain' }))
+    .slice(-24)
 const isOn = async (d: Dollar, id: string) => !(await read(d, off)).includes(id)
 
 const setMood = async (d: Dollar, next: Mood) => {
@@ -225,7 +246,7 @@ const wear = async (d: Dollar, hat: Hat) => {
   const now = await read(d, friend)
 
   if (!isUnlocked(hat, now.tasks)) {
-    d.ui.toast(`That hat unlocks at ${HATS.find(h => h.id === hat)?.at} finished tasks.`)
+    d.ui.toast(`That hat unlocks at ${HATS.find(item => item.id === hat)?.at} finished tasks.`)
 
     return
   }
@@ -244,7 +265,8 @@ const loadTally = async (d: Dollar) => {
   const tasks = await d.store.get('creatureTasks')
   const saved = savedOf(await d.store.get('badges'))
   const today = dayNumber(await d.clock.now())
-  await update(d, tally, () => ({ tasks: typeof tasks === 'number' ? tasks : 0, today, saved }))
+  const quests = rolled(questsOf(await d.store.get('quests')), today)
+  await update(d, tally, () => ({ tasks: typeof tasks === 'number' ? tasks : 0, today, saved, quests }))
 }
 
 /** Experience, the streak and the badges for the task that just finished. */
@@ -254,6 +276,9 @@ const scoreTask = async (d: Dollar, tasks: number) => {
   const day = dayNumber(now)
   const isPassed = turnTests === 'passed'
   let saved = record(before, { day, hour: new Date(now).getHours(), isPassed, isSlain: isPassed && turnSawFailure })
+  const quest = advance(questsOf(await d.store.get('quests')), { day, isPassed, isCommit: turnCommitted, isDocs: turnDocs, ms: turnMs, files: turnFiles.size })
+  saved = { ...saved, extra: saved.extra + quest.xp }
+  await d.store.set('quests', quest.next)
   const isShown = await isOn(d, 'badges')
   // the card waits while badges are off, and shows once
   const isHundred = isShown && tasks >= 100 && !saved.century
@@ -262,21 +287,21 @@ const scoreTask = async (d: Dollar, tasks: number) => {
     saved = { ...saved, century: true }
   }
   await d.store.set('badges', saved)
-  await update(d, tally, () => ({ tasks, today: day, saved }))
+  await update(d, tally, () => ({ tasks, today: day, saved, quests: quest.next }))
 
   if (isHundred) {
     await update(d, trophy, () => true)
   }
-  const said = gained({ tasks: tasks - 1, saved: before }, { tasks, saved })
+  const said = [quest.said, gained({ tasks: tasks - 1, saved: before }, { tasks, saved }) ?? ''].filter(Boolean).join(' ')
 
-  if (isShown && said !== null) {
+  if (isShown && said !== '') {
     d.ui.toast(said)
   }
 }
 
 const openTrophies = async (d: Dollar) => {
   await loadTally(d)
-  await d.ui.open({ id: TROPHY_PANE, title: 'Badges' })
+  await d.ui.open({ id: TROPHY_PANE, title: 'Trophies' })
 }
 
 /** One more finished task counts toward the hats and the badges, in every project. */
@@ -301,8 +326,13 @@ const loadFriend = async (d: Dollar) => {
 }
 
 const saveTodos = async (d: Dollar, list: Todo[]) => {
-  await update(d, todos, () => list)
-  await d.store.set(`todos:${project}`, list)
+  const before = await read(d, todos)
+  const stored = await d.store.get(`todos:${project}`).catch(() => undefined)
+  // items another chat added since this one loaded are kept, unless this chat removed them
+  const others = (Array.isArray(stored) ? (stored as Todo[]) : []).filter(t => typeof t?.text === 'string' && !before.some(b => b.id === t.id) && !list.some(b => b.id === t.id))
+  const merged = [...list, ...others].slice(-40)
+  await update(d, todos, () => merged)
+  await d.store.set(`todos:${project}`, merged)
 }
 
 const openGo = async (d: Dollar) => {
@@ -410,11 +440,18 @@ const registerTodos = async (d: Dollar) => {
 
 const applyPreset = async (d: Dollar, name: string) => {
   const next =
-    name === 'calm' ? [...new Set([...(await read(d, off)), 'pet', 'trail', 'briefing', 'summary', 'city', 'breaks', 'garden', 'banners', 'progress', 'walk', 'badges'])] : name === 'careful' || name === 'everything' ? [...DEFAULT_OFF] : null
+    name === 'calm'
+      ? [...new Set([...(await read(d, off)), 'pet', 'trail', 'briefing', 'summary', 'city', 'breaks', 'garden', 'banners', 'progress', 'walk', 'badges'])]
+      : name === 'careful'
+        ? [...DEFAULT_OFF]
+        : name === 'everything'
+          ? ['summary']
+          : null
 
   if (next !== null) {
     await update(d, off, () => next)
     await d.store.set('off', next)
+    await syncBreaks(d)
   }
 }
 
@@ -485,7 +522,7 @@ const brief = async (d: Dollar) => {
   const last = (await d.store.get(`last:${project}`)) as { ask?: string; files?: string[] } | undefined
   const git = await d.process.run(['git', '--no-optional-locks', 'status', '--porcelain=v1', '-b'], { timeoutMs: 5000 }).catch(() => null)
   const rows = git?.exitCode === 0 ? git.stdout.split('\n').filter(Boolean) : []
-  const branch = /^## ([^.\s]+)/.exec(rows[0] ?? '')?.[1]
+  const branch = branchOf(rows[0] ?? '')
   const lines = [
     last?.ask ? `Last time you asked: ${last.ask}` : '',
     last?.files?.length ? `Files changed then: ${strings(last.files).join(', ')}` : '',
@@ -576,7 +613,7 @@ export const register: Register = on => {
       ['go', 'Launcher: every tool in one searchable panel'],
       ['whatsnew', "What's new, from your commits: /whatsnew [folder] [7d | 30]"],
       ['creature', 'Your creature: /creature [cat | fox | axolotl | robot | dragon | pip | pet | name <new name>]'],
-      ['trophies', 'Your badge wall, level and streaks'],
+      ['trophies', 'Profile card, daily quests, records and badges'],
     ] as const) {
       await $.command.register({ name, description }).catch(() => undefined)
     }
@@ -607,8 +644,8 @@ export const register: Register = on => {
     await loadFriend($).catch(() => undefined)
     await loadTally($).catch(() => undefined)
     await update($, trophy, () => false)
-    const built = (await $.store.get(`city:${project}`).catch(() => undefined)) as Building[] | undefined
-    await update($, city, () => (Array.isArray(built) ? built.slice(-24) : []))
+    const built = cityOf(await $.store.get(`city:${project}`).catch(() => undefined))
+    await update($, city, () => built)
     focusTimer?.cancel()
     focusTimer = undefined
     await update($, focus, () => ({ phase: 'off' as const, left: 0 }))
@@ -631,6 +668,10 @@ export const register: Register = on => {
       turnFiles = new Set()
       turnTests = 'none'
       turnSawFailure = false
+      turnCommitted = false
+      turnDocs = false
+      sleepTimer?.cancel()
+      sleepTimer = undefined
       await update($, trophy, () => false)
       await setMood($, 'watching')
       await startProgress($).catch(() => undefined)
@@ -709,16 +750,17 @@ export const register: Register = on => {
 
       if (ran.deny === undefined) {
         turnTouched = touchedBy(turnTouched, command)
+        turnCommitted = turnCommitted || (!isFailed && isCommitCommand(command))
         const all = touchedBy(await read($, touched), command)
         await update($, touched, () => all)
 
-        if (isTestCommand(command)) {
+        if (isTestCommand(command) && e.agentId === undefined) {
           turnTests = isFailed ? 'failed' : 'passed'
           turnSawFailure = turnSawFailure || isFailed
           await setMood($, isFailed ? 'sad' : 'happy')
           const names = failingTests(`${ran.text ?? ''}\n${typeof ran.result === 'string' ? ran.result : ''}`)
 
-          if (isFailed && names.length > 0) {
+          if (isFailed && names.length > 0 && (await isOn($, 'checklist'))) {
             await update($, failing, () => names.map(name => ({ name, isFixed: false })))
           } else if (!isFailed) {
             await update($, failing, list => list.map(x => ({ ...x, isFixed: true })))
@@ -735,6 +777,7 @@ export const register: Register = on => {
 
     if (path !== '' && !isFailed) {
       turnFiles.add(path)
+      turnDocs = turnDocs || isDocsPath(path)
     }
 
     if (path !== '' && !isFailed && before !== null && before.length <= 200_000) {
@@ -752,11 +795,11 @@ export const register: Register = on => {
       const had = await read($, cards)
       const moved = boardAfter(had, e.tool, input)
 
-      if (isPlanTool(e.tool)) {
+      if (isPlanTool(e.tool) && e.agentId === undefined) {
         await update($, cards, () => moved)
 
         // wrap_up alone is not a plan made in this turn
-        if (e.agentId === undefined && e.tool !== 'mcp__ccd_turn__wrap_up') {
+        if (e.tool !== 'mcp__ccd_turn__wrap_up') {
           const now = await $.clock.now()
           await update($, progress, p => (p.state === 'working' ? withPlan(p, had, moved, now) : p))
         }
@@ -775,7 +818,8 @@ export const register: Register = on => {
     if ((await read($, mood)) === 'watching') {
       await setMood($, 'asleep')
     } else {
-      $.clock.after(12_000, () => void setMood($, 'asleep').catch(() => undefined))
+      sleepTimer?.cancel()
+      sleepTimer = $.clock.after(12_000, () => void setMood($, 'asleep').catch(() => undefined))
     }
 
     if (e.reason !== 'answer') {
@@ -785,9 +829,13 @@ export const register: Register = on => {
     if (await isOn($, 'collect')) {
       await update($, links, list => keepUnique(list, linksIn(e.answer)))
     }
-    const count = (await read($, flowers)) + 1
-    await update($, flowers, () => count)
-    await $.store.set(`flowers:${project}`, count)
+    if (await isOn($, 'garden')) {
+      const grown = await $.store.get(`flowers:${project}`).catch(() => undefined)
+      const count = Math.max(typeof grown === 'number' ? grown : 0, await read($, flowers)) + 1
+      await update($, flowers, () => count)
+      await $.store.set(`flowers:${project}`, count)
+    }
+    turnMs = e.durationMs
     await countTask($).catch(() => undefined)
     const tail = tailOf(e.answer)
     const trail = (await isOn($, 'trail')) ? trailLine(turnTouched) : ''
@@ -796,8 +844,9 @@ export const register: Register = on => {
     if (tail !== '' && (trail !== '' || short !== '')) {
       await update($, under, list => [...list, { tail, short, trail }].slice(-30))
     }
-    if (turnFiles.size > 0) {
-      const built = addBuilding(await read($, city), turnFiles.size, turnTests)
+    if (turnFiles.size > 0 && (await isOn($, 'city'))) {
+      const kept = cityOf(await $.store.get(`city:${project}`).catch(() => undefined))
+      const built = addBuilding(kept.length > 0 ? kept : await read($, city), turnFiles.size, turnTests)
       await update($, city, () => built)
       await $.store.set(`city:${project}`, built)
     }
@@ -921,24 +970,53 @@ export const register: Register = on => {
     await openTrophies($)
     const { tasks, saved } = await read($, tally)
 
-    return { text: `Level ${levelOf(xpOf(tasks, saved))}, ${badgesOf(tasks, saved).filter(b => b.isEarned).length} badges. Opened the wall.` }
+    return { text: `${titleOf(levelOf(xpOf(tasks, saved)))}, level ${levelOf(xpOf(tasks, saved))}, ${badgesOf(tasks, saved).filter(b => b.isEarned).length} badges. Opened your trophies.` }
   })
 
   on('ui.render', { component: 'Pane', requestId: TROPHY_PANE }, async ($, e) => {
     const ui = $.ui.resolve(e)
-    const { Box, Text } = ui
+    const { Box, Text, Button } = ui
     const Svg = e.surface === 'desktop' ? (ui as ElementTable<'desktop'>).Svg : undefined
-    const { tasks, today, saved } = await read($, tally)
+    const kept = await read($, tally)
+    const today = dayNumber(await $.clock.now())
+    const { tasks, saved } = kept
+    const quests = rolled(kept.quests, today)
+    const shown = await read($, trophyTab)
     const isMoving = await isOn($, 'banners')
     const badges = badgesOf(tasks, saved)
-    const said = `Level ${levelOf(xpOf(tasks, saved))}, ${xpOf(tasks, saved)} XP, ${runNow(saved, today)} days in a row, longest ${saved.best}. Earned: ${badges.filter(b => b.isEarned).map(b => b.name).join(', ') || 'nothing yet'}.`
-    const wall = wallSvg(tasks, saved, today, isMoving)
+    const pal = await read($, friend)
+    const level = levelOf(xpOf(tasks, saved))
+    const hat = HATS.find(item => item.id === pal.hat)?.name ?? 'No hat'
+    const week = challengeOf(quests)
+    const picture =
+      shown === 'quests'
+        ? questsSvg(quests, today, isMoving)
+        : shown === 'records'
+          ? recordsSvg(quests, saved, isMoving)
+          : shown === 'badges'
+            ? wallSvg(tasks, saved, today, isMoving)
+            : profileSvg({ tasks, today, saved, name: pal.name, hat, pet: petSvg('happy', isMoving, await read($, creature), pal.hat, false) }, isMoving)
+    // the same facts in words, for screen readers and where drawings cannot show
+    const said =
+      shown === 'quests'
+        ? `Today: ${DAILY.map(d => `${d.label}, ${quests[d.id] ? 'done' : 'not yet'}`).join('; ')}. This week: ${week.label}, ${week.done} of ${week.goal}.`
+        : shown === 'records'
+          ? `Most tasks in a day ${quests.bestDay}, longest task ${spanOf(quests.longestMs)}, most files ${quests.mostFiles}, longest streak ${saved.best}.`
+          : shown === 'badges'
+            ? `Earned: ${badges.filter(b => b.isEarned).map(b => b.name).join(', ') || 'nothing yet'}.`
+            : `${titleOf(level)}, level ${level}, ${xpOf(tasks, saved)} XP, ${tasks} tasks, ${runNow(saved, today)} days in a row.`
+    const hundred = shown === 'badges' && tasks >= 100 ? trophySvg(picture.width, isMoving) : null
 
     return (
       <Box flexDirection="column" padding="sm" gap="sm">
-        {Svg !== undefined && tasks >= 100 && <Svg source={trophySvg(wall.width, isMoving).source} alt="100 tasks finished" width={wall.width} height={trophySvg(wall.width, isMoving).height} isInteractive={isMoving} />}
-        {Svg !== undefined ? <Svg source={wall.source} alt={said} width={wall.width} height={wall.height} isInteractive={isMoving} /> : <Text>{said}</Text>}
-        <Text dimColor>10 XP for a finished task, 5 more when its tests pass.</Text>
+        <Box gap="xs" flexWrap="wrap">
+          {TROPHY_TABS.map(([id, label]) => (
+            <Button key={`trophy-tab-${id}`} label={label} {...(id === shown ? { variant: 'primary' as const } : {})} onPress={() => update($, trophyTab, () => id)} />
+          ))}
+        </Box>
+        {Svg !== undefined && hundred !== null && <Svg source={hundred.source} alt="100 tasks finished" width={hundred.width} height={hundred.height} isInteractive={isMoving} />}
+        {Svg !== undefined ? <Svg source={picture.source} alt={said} width={picture.width} height={picture.height} isInteractive={isMoving} /> : <Text>{said}</Text>}
+        <Text dimColor>XP: 10 a finished task, 5 more when its tests pass, 15 a quest, 100 for the weekly challenge.</Text>
       </Box>
     )
   })
@@ -980,11 +1058,12 @@ export const register: Register = on => {
     const Svg = e.surface === 'desktop' ? (ui as ElementTable<'desktop'>).Svg : undefined
     const chosen = await read($, creature)
     const pal = await read($, friend)
+    const isMoving = await isOn($, 'banners')
 
     return (
       <Box flexDirection="column" padding="sm" gap="sm">
         <Text size="title" weight="bold">{pal.name}</Text>
-        {Svg !== undefined && <Svg source={petSvg('happy', true, chosen, pal.hat, pal.isPetted)} alt={`${pal.name} the creature`} width={198} height={156} isInteractive />}
+        {Svg !== undefined && <Svg source={petSvg('happy', isMoving, chosen, pal.hat, pal.isPetted)} alt={`${pal.name} the creature`} width={198} height={156} isInteractive />}
         <Box gap="sm" alignItems="center">
           <Button key="creature-pet" label={`Pet ${pal.name}`} variant="primary" onPress={() => petCreature($)} />
           <Text dimColor>{`${pal.tasks} finished ${pal.tasks === 1 ? 'task' : 'tasks'}`}</Text>
@@ -1004,7 +1083,7 @@ export const register: Register = on => {
         <Text weight="bold">Creatures</Text>
         {CREATURES.map(c => (
           <Box gap="md" alignItems="center">
-            {Svg !== undefined && <Svg source={petSvg('happy', true, c.id)} alt={c.name} width={99} height={78} isInteractive />}
+            {Svg !== undefined && <Svg source={petSvg('happy', isMoving, c.id)} alt={c.name} width={99} height={78} isInteractive />}
             <Button key={`creature-${c.id}`} label={c.id === chosen ? `${c.name} (yours)` : c.name} {...(c.id === chosen ? { variant: 'primary' as const } : {})} onPress={() => pickCreature($, c.id)} />
           </Box>
         ))}
@@ -1167,7 +1246,7 @@ export const register: Register = on => {
       )
     } else if (active === 'city') {
       const built = await read($, city)
-      const picture = citySvg(built, true)
+      const picture = citySvg(built, await isOn($, 'banners'))
       const ui = $.ui.resolve(e)
       const Svg = e.surface === 'desktop' ? (ui as ElementTable<'desktop'>).Svg : undefined
       const words = `${built.length} building${built.length === 1 ? '' : 's'}: ${built.filter(b => b.state === 'flag').length} with passing tests, ${built.filter(b => b.state === 'fire').length} on fire`
@@ -1225,7 +1304,7 @@ export const register: Register = on => {
       )
     } else if (active === 'garden') {
       const count = await read($, flowers)
-      const picture = gardenSvg(count, true)
+      const picture = gardenSvg(count, await isOn($, 'banners'))
       const ui = $.ui.resolve(e)
       const Svg = e.surface === 'desktop' ? (ui as ElementTable<'desktop'>).Svg : undefined
       const words = `${count} finished task${count === 1 ? '' : 's'} in this project`
@@ -1248,6 +1327,12 @@ export const register: Register = on => {
           {lines.length > 0 && <Button key="continue" label="Pick up from there" onPress={() => fill($, `${lines.join('\n')}\nSuggest what to do next.`)} />}
         </Box>
       )
+    }
+
+    const feature = ({ failing: 'checklist', city: 'city', garden: 'garden', todo: 'todos', links: 'collect', commands: 'collect', briefing: 'briefing' } as Record<string, string>)[active]
+
+    if (feature !== undefined && !(await isOn($, feature))) {
+      body = <Text dimColor>This is switched off. Turn it back on in /mmsettings, under Studio.</Text>
     }
 
     return (
