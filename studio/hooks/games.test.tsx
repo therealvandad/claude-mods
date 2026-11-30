@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { BOARD, boardOf, bucketOf, choicesOf, diceOf, guessScoreOf, newSnake, NO_GUESSES, rollSvg, rollText, scoreGuess, SNAKE_MS, stepSnake, steer, wheelSvg } from './games'
+import { buyPlot, enemyLabel, farmOf, farmSvg, growFarm, harvest, newShooter, newTiles, NEW_FARM, RIPE, SECRET, SHOOTER_MS, skyOf, slideLine, slideTiles, stepShooter, steerShip, typed, BOARD, boardOf, bucketOf, choicesOf, diceOf, guessScoreOf, newSnake, NO_GUESSES, rollSvg, rollText, scoreGuess, SNAKE_MS, stepSnake, steer, wheelSvg } from './games'
 
 const START = { cwd: '/work/demo', surface: 'desktop', isInteractive: true } as const
 const GAMES = { plugin: 'studio', component: 'Pane', requestId: 'studio-games', surface: 'desktop', props: { title: 'Games', isFocused: true, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} } } as any
@@ -160,4 +160,113 @@ test('guess the time: buttons for the first 20 seconds, then scored at the end',
   await $.turn.complete({ answer: 'ok', durationMs: 21_000, isAborted: false, turnId: 't2', reason: 'answer' } as any)
   expect(guessScoreOf(w.saved.guess).played).toBe(1)
   await band.unmount()
+})
+
+test('2048 slides, merges once per pair, adds a tile and ends when stuck', () => {
+  expect(slideLine([2, 2, 2, 2])).toEqual({ line: [4, 4, 0, 0], gained: 8 })
+  expect(slideLine([0, 4, 4, 8])).toEqual({ line: [8, 8, 0, 0], gained: 8 })
+  expect(slideLine([2, 0, 0, 2])).toEqual({ line: [4, 0, 0, 0], gained: 4 })
+  const start = newTiles()
+  expect(start.cells.filter(v => v > 0)).toHaveLength(2)
+  const t = { cells: [2, 2, 0, 0, ...Array(12).fill(0)], score: 0, isOver: false, seed: 5 }
+  const moved = slideTiles(t, 'left')
+  expect(moved.cells[0]).toBe(4)
+  expect(moved.score).toBe(4)
+  expect(moved.cells.filter(v => v > 0)).toHaveLength(2)
+  // a slide that moves nothing changes nothing
+  expect(slideTiles({ ...t, cells: [4, ...Array(15).fill(0)] }, 'left').cells[0]).toBe(4)
+  const stuck = { cells: [2, 4, 2, 4, 4, 2, 4, 2, 2, 4, 2, 4, 4, 2, 4, 2], score: 0, isOver: false, seed: 1 }
+  expect(slideTiles(stuck, 'up')).toBe(stuck)
+  expect(slideTiles({ ...stuck, isOver: true }, 'return').isOver).toBe(false)
+})
+
+test('the shooter moves, fires, hits, loses lives and starts a new wave', () => {
+  expect(enemyLabel('npm run build --watch')).toBe('npm run')
+  expect(enemyLabel('  ')).toBe('bug')
+  let g = newShooter(['pytest -k auth'])
+  expect(g.enemies[0]?.label).toBe('pytest -')
+  g = steerShip(g, 'left')
+  expect([g.ship, g.isStarted]).toEqual([9, true])
+  // one enemy straight above the ship: a shot climbs and hits it
+  g = { ...g, enemies: [{ x: 9, y: 5, label: 'tsc', width: 2 }, { x: 0, y: 0, label: 'x', width: 1 }] }
+  g = steerShip(g, ' ')
+  for (let i = 0; i < 12; i += 1) {
+    g = stepShooter(g)
+  }
+  expect(g.score).toBe(10)
+  expect(g.enemies.some(e => e.label === 'tsc')).toBe(false)
+  // an enemy that lands costs a life
+  const landing = stepShooter({ ...g, tick: 8, enemies: [{ x: 0, y: 12, label: 'make', width: 2 }, { x: 5, y: 0, label: 'y', width: 1 }] })
+  expect(landing.lives).toBe(g.lives - 1)
+  const wave = stepShooter({ ...g, enemies: [] })
+  expect([wave.wave, wave.enemies.length > 0]).toEqual([2, true])
+  expect(skyOf(newShooter()).flat().filter(c => c.kind === 'ship')).toHaveLength(1)
+})
+
+test('the farm grows the least grown plot first, harvests and sells plots', () => {
+  let f = growFarm(NEW_FARM, 3)
+  expect(f.plots.slice(0, 4)).toEqual([1, 1, 1, 0])
+  f = growFarm(f, 6 * RIPE)
+  expect(f.plots.every(v => v === RIPE)).toBe(true)
+  const done = harvest(f)
+  expect([done.crops, done.farm.coins, done.farm.plots.every(v => v === 0)]).toEqual([6, 30, true])
+  expect(buyPlot({ ...done.farm, coins: 59 })).toBeNull()
+  expect(buyPlot({ ...done.farm, coins: 60 })?.plots).toHaveLength(7)
+  expect(farmOf({ plots: [99, -1, 'x'] }).plots).toEqual([RIPE, 0, 0, 0, 0, 0])
+  expect(farmSvg(f, false).source).toContain('6 ripe crops ready to harvest')
+  expect(farmSvg(f, false).source).not.toContain('<animate')
+})
+
+test('the secret code is spotted wherever it is typed, and only once whole', () => {
+  let keys: string[] = ['x', 'up']
+  let found = false
+
+  for (const k of SECRET) {
+    const t = typed(keys, k)
+    keys = t.keys
+    found = t.isSecret
+  }
+  expect(found).toBe(true)
+  expect(typed(['up', 'up', 'down', 'down', 'left', 'right', 'left', 'right', 'b'], 'x').isSecret).toBe(false)
+})
+
+test('2048 and the shooter play in their tabs, the farm grows from tool calls, and the code unlocks the pixel creature', async ($, on) => {
+  mock.clock(on, { now: 1000 })
+  const w = world(on)
+  await $.session.start(START)
+  await $.turn.start({ text: 'go', turnId: 't' })
+  for (let i = 0; i < 5; i += 1) {
+    await $.tool.call({ tool: 'Read', tool_use_id: `r${i}`, file_path: '/a' } as any)
+  }
+  await $.turn.complete({ answer: 'ok', durationMs: 5, isAborted: false, turnId: 't', reason: 'answer' } as any)
+  expect(farmOf(w.saved.farm).plots.filter(v => v > 0)).toHaveLength(5)
+
+  await run($, 'games')
+  const ui: any = await $.ui.mount(GAMES)
+  await ui.press({ key: 'games-tab-2048' })
+  const tiles = async () => ((await ui.findAll({ type: 'Text', in: 'tiles' })) as any[]).map(n => JSON.stringify(n)).join('')
+  expect(await tiles()).toContain('Score 0')
+  for (const k of SECRET) {
+    await ui.key({ key: k, in: 'tiles' })
+  }
+  expect(w.saved.secret).toBe(true)
+  expect(w.toasts.join(' ')).toContain('You found the secret')
+  expect(String(((await $.command.run({ command: 'creature', args: 'pixel' } as any)) as any).text)).toBe('Rainbow pixel it is.')
+
+  await ui.press({ key: 'games-tab-shooter' })
+  await ui.key({ key: 'right', in: 'shooter' })
+  await ui.advance(SHOOTER_MS * 5)
+  const sky = ((await ui.findAll({ type: 'Text', in: 'shooter' })) as any[]).map(n => JSON.stringify(n)).join('')
+  expect(sky).toContain('wave 1')
+  await ui.press({ key: 'games-tab-farm' })
+  expect(await pictures(ui)).toContain('Idle farm')
+  expect(await ui.find({ key: 'farm-harvest' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('the secret creature and halo stay hidden until found', async ($, on) => {
+  mock.clock(on, { now: 1000 })
+  world(on)
+  await $.session.start(START)
+  expect(String(((await $.command.run({ command: 'creature', args: 'pixel' } as any)) as any).text)).toContain('Choose one of')
 })

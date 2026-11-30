@@ -3,7 +3,7 @@
 import { safe } from './look'
 import type { Picture } from './look'
 
-export type Hat = 'none' | 'party' | 'cap' | 'headphones' | 'tophat' | 'wizard' | 'crown'
+export type Hat = 'none' | 'party' | 'cap' | 'headphones' | 'tophat' | 'wizard' | 'crown' | 'rainbow'
 
 /** Each hat and how many finished tasks unlock it. */
 export const HATS: readonly { id: Hat; name: string; at: number }[] = [
@@ -14,10 +14,16 @@ export const HATS: readonly { id: Hat; name: string; at: number }[] = [
   { id: 'tophat', name: 'Top hat', at: 30 },
   { id: 'wizard', name: 'Wizard hat', at: 60 },
   { id: 'crown', name: 'Crown', at: 100 },
+  // -1: found with the secret code, not earned by tasks
+  { id: 'rainbow', name: 'Rainbow halo', at: -1 },
 ]
 
 export const hatOf = (v: unknown): Hat => HATS.find(h => h.id === v)?.id ?? 'none'
-export const isUnlocked = (hat: Hat, tasks: number): boolean => tasks >= (HATS.find(h => h.id === hat)?.at ?? Infinity)
+export const isUnlocked = (hat: Hat, tasks: number, isSecretFound = false): boolean => {
+  const at = HATS.find(item => item.id === hat)?.at ?? Infinity
+
+  return at < 0 ? isSecretFound : tasks >= at
+}
 /** The hat that this many finished tasks has just unlocked, if one. */
 export const justUnlocked = (tasks: number) => HATS.find(h => h.at > 0 && h.at === tasks)
 
@@ -54,6 +60,10 @@ export const hatArt = (hat: Hat): string => {
 
   if (hat === 'crown') {
     return '<path d="M17 12V-2l6 6 6-9 6 9 6-6v14z" fill="#ffd36a" stroke="#e0a82e" stroke-width="1.4"/><circle cx="29" cy="7" r="2.4" fill="#ff5f7e"/><circle cx="22" cy="8" r="1.6" fill="#4ff0c8"/><circle cx="36" cy="8" r="1.6" fill="#6aa8ff"/>'
+  }
+
+  if (hat === 'rainbow') {
+    return ['#FF5F5F', '#FFD36A', '#4FD68C', '#4FB3FF', '#C58BFF'].map((color, i) => `<path d="M${10 + i * 2} 10a${19 - i * 2} 10 0 0 1 ${38 - i * 4} 0" fill="none" stroke="${color}" stroke-width="2.6"/>`).join('')
   }
 
   return ''

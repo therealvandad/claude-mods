@@ -36,8 +36,8 @@ declare module 'claude-code' {
         files: number
         tests: 'passed' | 'failed' | 'none'
       }>
-      creature: 'pip' | 'cat' | 'fox' | 'axolotl' | 'robot' | 'dragon'
-      friend: Shaped<{ name: string; hat: 'none' | 'party' | 'cap' | 'headphones' | 'tophat' | 'wizard' | 'crown'; tasks: number; isPetted: boolean }>
+      creature: 'pip' | 'cat' | 'fox' | 'axolotl' | 'robot' | 'dragon' | 'pixel'
+      friend: Shaped<{ name: string; hat: 'none' | 'party' | 'cap' | 'headphones' | 'tophat' | 'wizard' | 'crown' | 'rainbow'; tasks: number; isPetted: boolean }>
       pinned: boolean
       tally: Shaped<{
         tasks: number
@@ -72,7 +72,11 @@ declare module 'claude-code' {
       moments: Shaped<Record<string, { kind: 'commit' | 'push' | 'squash' | 'tests' | 'step' | 'created' | 'deleted' | 'crash'; at: number; note: string; n: number }>>
       levelUp: Shaped<{ level: number; title: string; at: number }>
       goodbye: boolean
-      gamesTab: 'snake' | 'wheel' | 'dice' | 'guess'
+      gamesTab: 'snake' | '2048' | 'shooter' | 'farm' | 'wheel' | 'dice' | 'guess'
+      bests: Shaped<{ tiles: number; shooter: number }>
+      fails: Shaped<string[]>
+      farm: Shaped<{ plots: number[]; coins: number; harvested: number }>
+      secretFound: boolean
       snakeBest: number
       wheel: Shaped<{ choices: string[]; picked: number; at: number }>
       roll: Shaped<{ kind: 'coin' | 'dice'; faces: number[]; sides: number; at: number }>

@@ -58,8 +58,8 @@ import { addFinish, addTurn, langOf, toolName, addTyped, busiestHour, dateOf, em
 import type { ShelfMove, Stats } from './stats'
 import { commitMessage, commitSvg, crashSvg, createdSvg, deletedBy, deletedSvg, exitCodeOf, FRESH_MS, goodbyeSvg, isPushCommand, levelUpSvg, passedCount, pushSvg, pushTarget, squashSvg, stepSvg, testsSvg } from './moments'
 import type { Moment } from './moments'
-import { BUCKETS, bucketOf, choicesOf, DEFAULT_CHOICES, diceOf, GUESS_WINDOW_MS, guessScoreOf, NO_GUESSES, rollSvg, rollText, scoreGuess, wheelSvg } from './games'
-import type { Bucket, GuessScore, Roll } from './games'
+import { BUCKETS, bucketOf, buyPlot, choicesOf, DEFAULT_CHOICES, diceOf, farmOf, farmSvg, growFarm, GUESS_WINDOW_MS, guessScoreOf, harvest, NEW_FARM, NO_GUESSES, plotPrice, FARM_MAX, RIPE, rollSvg, rollText, scoreGuess, wheelSvg } from './games'
+import type { Bucket, Farm, GuessScore, Roll } from './games'
 import type { Hat } from './hats'
 import type { Building, Card, Chart, Compared, Drawing, Mood, Todo, Touched } from './pure'
 
@@ -131,8 +131,13 @@ const shelf = atom({ plugin: 'studio', key: 'shelf' } as const, [] as string[], 
 const yearSlide = atom({ plugin: 'studio', key: 'yearSlide' } as const, 0)
 const moments = atom({ plugin: 'studio', key: 'moments' } as const, {} as Record<string, Moment>, { shape: 'moments-1' })
 const levelUp = atom({ plugin: 'studio', key: 'levelUp' } as const, { level: 0, title: '', at: 0 }, { shape: 'levelup-1' })
-const gamesTab = atom({ plugin: 'studio', key: 'gamesTab' } as const, 'snake' as 'snake' | 'wheel' | 'dice' | 'guess')
+type GameTab = 'snake' | '2048' | 'shooter' | 'farm' | 'wheel' | 'dice' | 'guess'
+const gamesTab = atom({ plugin: 'studio', key: 'gamesTab' } as const, 'snake' as GameTab)
 const snakeBest = atom({ plugin: 'studio', key: 'snakeBest' } as const, 0)
+const bests = atom({ plugin: 'studio', key: 'bests' } as const, { tiles: 0, shooter: 0 }, { shape: 'bests-1' })
+const fails = atom({ plugin: 'studio', key: 'fails' } as const, [] as string[], { shape: 'fails-1' })
+const farm = atom({ plugin: 'studio', key: 'farm' } as const, NEW_FARM as Farm, { shape: 'farm-1' })
+const secretFound = atom({ plugin: 'studio', key: 'secretFound' } as const, false)
 const wheel = atom({ plugin: 'studio', key: 'wheel' } as const, { choices: [] as string[], picked: -1, at: 0 }, { shape: 'wheel-1' })
 const roll = atom({ plugin: 'studio', key: 'roll' } as const, { kind: 'coin' as 'coin' | 'dice', faces: [] as number[], sides: 2, at: 0 }, { shape: 'roll-1' })
 const guessNow = atom({ plugin: 'studio', key: 'guessNow' } as const, '' as '' | Bucket)
@@ -261,6 +266,9 @@ const noteAction = async (d: Dollar, tool: string, command: string) => {
 }
 
 const pickCreature = async (d: Dollar, id: Creature) => {
+  if (CREATURES.find(c => c.id === id)?.isSecret === true && !(await read(d, secretFound))) {
+    return
+  }
   await update(d, creature, () => id)
   await d.store.set('creature', id)
 }
@@ -276,8 +284,9 @@ const renameCreature = async (d: Dollar, wanted: string) => {
 const wear = async (d: Dollar, hat: Hat) => {
   const now = await read(d, friend)
 
-  if (!isUnlocked(hat, now.tasks)) {
-    d.ui.toast(`That hat unlocks at ${HATS.find(item => item.id === hat)?.at} finished tasks.`)
+  if (!isUnlocked(hat, now.tasks, await read(d, secretFound))) {
+    const at = HATS.find(item => item.id === hat)?.at ?? 0
+    d.ui.toast(at < 0 ? 'That one is a secret. Try a famous code on a game board.' : `That hat unlocks at ${at} finished tasks.`)
 
     return
   }
@@ -315,6 +324,13 @@ const countTurn = async (d: Dollar) => {
 
   for (const lang of turnLangFiles.values()) {
     langs[lang] = (langs[lang] ?? 0) + 1
+  }
+  const calls = Object.values(turnTools).reduce((sum, n) => sum + n, 0)
+
+  if (calls > 0) {
+    const grown = growFarm(farmOf(await d.store.get('farm')), calls)
+    await d.store.set('farm', grown)
+    await update(d, farm, () => grown)
   }
   const next = addTurn(statsOf(await d.store.get('stats')), { year: at.getFullYear(), month: at.getMonth() + 1, tools: turnTools, langs, created: turnCreated })
   await d.store.set('stats', next)
@@ -426,6 +442,32 @@ const byeCard = async (d: Dollar, width: number, isMoving: boolean, Svg: Element
   return <Svg source={card.source} alt={`Goodbye from ${pal.name}: ${totals.tasks} tasks today, ${totals.files} files, ${totals.passed} test runs passed, ${totals.streak} day streak. ${tasks} tasks in all.`} width={card.width} height={card.height} isInteractive={isMoving} />
 }
 
+const saveFarm = async (d: Dollar, f: Farm) => {
+  await update(d, farm, () => f)
+  await d.store.set('farm', f)
+}
+
+const harvestFarm = async (d: Dollar) => {
+  const done = harvest(farmOf(await d.store.get('farm')))
+
+  if (done.crops > 0) {
+    await saveFarm(d, done.farm)
+    d.ui.toast(`Harvested ${done.crops}: ${done.farm.coins} coins.`)
+  }
+}
+
+const buyFarmPlot = async (d: Dollar) => {
+  const kept = farmOf(await d.store.get('farm'))
+  const bought = buyPlot(kept)
+
+  if (bought === null) {
+    d.ui.toast(kept.plots.length >= FARM_MAX ? 'The farm is full.' : `A plot costs ${plotPrice(kept.plots.length)} coins; you have ${kept.coins}.`)
+
+    return
+  }
+  await saveFarm(d, bought)
+}
+
 /** The guess made on the strip, scored against how long the task really took. */
 const scoreTheGuess = async (d: Dollar, ms: number) => {
   const guessed = await read(d, guessNow)
@@ -441,9 +483,15 @@ const scoreTheGuess = async (d: Dollar, ms: number) => {
   d.ui.toast(isRight ? `Right: it took ${took}. +10 points (${next.points}), ${next.streak} in a row.` : `It took ${took}. No points this time; ${next.points} in all.`)
 }
 
-const openGames = async (d: Dollar, to?: 'snake' | 'wheel' | 'dice' | 'guess') => {
+const openGames = async (d: Dollar, to?: GameTab) => {
   const best = await d.store.get('snakeBest').catch(() => undefined)
   await update(d, snakeBest, () => (typeof best === 'number' ? best : 0))
+  const kept = (await d.store.get('bests').catch(() => undefined)) as { tiles?: unknown; shooter?: unknown } | undefined
+  await update(d, bests, () => ({ tiles: typeof kept?.tiles === 'number' ? kept.tiles : 0, shooter: typeof kept?.shooter === 'number' ? kept.shooter : 0 }))
+  const failed = await d.store.get('fails').catch(() => undefined)
+  await update(d, fails, () => strings(failed).slice(-12))
+  const grown = farmOf(await d.store.get('farm').catch(() => undefined))
+  await update(d, farm, () => grown)
   const score = guessScoreOf(await d.store.get('guess').catch(() => undefined))
   await update(d, guessScore, () => score)
 
@@ -506,6 +554,8 @@ const loadFriend = async (d: Dollar) => {
   const name = nameOf(await d.store.get('creatureName'))
   const hat = hatOf(await d.store.get('creatureHat'))
   await update(d, friend, () => ({ name, hat, tasks: typeof tasks === 'number' ? tasks : 0, isPetted: false }))
+  const found = (await d.store.get('secret')) === true
+  await update(d, secretFound, () => found)
 }
 
 const saveTodos = async (d: Dollar, list: Todo[]) => {
@@ -797,7 +847,7 @@ export const register: Register = on => {
       ['whatsnew', "What's new, from your commits: /whatsnew [folder] [7d | 30]"],
       ['creature', 'Your creature: /creature [cat | fox | axolotl | robot | dragon | pip | pet | name <new name>]'],
       ['goodbye', "A goodbye card with today's totals"],
-      ['games', 'Games while Claude works: Snake, a spin wheel, coin and dice, guess the time'],
+      ['games', 'Games while Claude works: Snake, 2048, a bug shooter, an idle farm, a spin wheel, coin and dice, guess the time'],
       ['spin', 'Spin a wheel: /spin a, b, c (your open to-dos when none are given)'],
       ['flip', 'Flip a coin'],
       ['roll', 'Roll dice: /roll, /roll 2d6, /roll d20'],
@@ -945,6 +995,12 @@ export const register: Register = on => {
 
     if (isFailed && ran.deny === undefined && e.agentId === undefined) {
       turnErrors += 1
+      const kept = (e.tool === 'Bash' || e.tool === 'PowerShell') ? keptCommand(String(input.command ?? '')) : ''
+
+      if (kept !== '') {
+        const list = [...strings(await $.store.get('fails').catch(() => undefined)).filter(x => x !== kept), kept].slice(-12)
+        await $.store.set('fails', list).catch(() => undefined)
+      }
     }
 
     if (path !== '' && !isFailed) {
@@ -1306,16 +1362,38 @@ export const register: Register = on => {
 
   // Snake posts its score when a game ends; the best one is kept
   on('ui.message', async ($, e, next) => {
-    const data = (e as unknown as { data?: { score?: unknown }; element?: string }).data
+    const data = (e as unknown as { data?: { score?: unknown; game?: unknown; secret?: unknown } }).data
+    const board = (e as unknown as { element?: string }).element
     const score = typeof data?.score === 'number' && Number.isFinite(data.score) ? Math.max(0, Math.floor(data.score)) : null
 
-    if ((e as unknown as { element?: string }).element !== 'snake' || score === null) {
+    if (board !== 'snake' && board !== 'tiles' && board !== 'shooter') {
       return next(e)
     }
 
-    if (score > (await read($, snakeBest))) {
+    if (data?.secret === true && !(await read($, secretFound))) {
+      await update($, secretFound, () => true)
+      await $.store.set('secret', true).catch(() => undefined)
+      $.ui.toast('You found the secret: the rainbow pixel creature and the rainbow halo. Type /creature to try them.')
+    }
+
+    if (score === null) {
+      return next(e)
+    }
+
+    if (board === 'snake' && score > (await read($, snakeBest))) {
       await update($, snakeBest, () => score)
       await $.store.set('snakeBest', score).catch(() => undefined)
+    }
+
+    if (board === 'tiles' || board === 'shooter') {
+      const key = board === 'tiles' ? 'tiles' : 'shooter'
+      const was = await read($, bests)
+
+      if (score > was[key]) {
+        const next_ = { ...was, [key]: score }
+        await update($, bests, () => next_)
+        await $.store.set('bests', next_).catch(() => undefined)
+      }
     }
 
     return next(e)
@@ -1331,6 +1409,9 @@ export const register: Register = on => {
     const isAnimated = await isOn($, 'banners')
     const tabs = [
       ['snake', 'Snake'],
+      ['2048', '2048'],
+      ['shooter', 'Shooter'],
+      ['farm', 'Farm'],
       ['wheel', 'Wheel'],
       ['dice', 'Coin and dice'],
       ['guess', 'Guess'],
@@ -1344,6 +1425,39 @@ export const register: Register = on => {
         ) : (
           <Client key="snake" module="./snake.tsx" props={{ best: await read($, snakeBest) }} width={36} height={14} />
         )
+    } else if (shown === '2048') {
+      body =
+        Client === undefined ? (
+          <Text dimColor>2048 plays in the desktop app and the terminal.</Text>
+        ) : (
+          <Client key="tiles" module="./tiles.tsx" props={{ best: (await read($, bests)).tiles }} width={28} height={18} />
+        )
+    } else if (shown === 'shooter') {
+      body =
+        Client === undefined ? (
+          <Text dimColor>The shooter plays in the desktop app and the terminal.</Text>
+        ) : (
+          <Client key="shooter" module="./shooter.tsx" props={{ best: (await read($, bests)).shooter, labels: await read($, fails) }} width={40} height={16} />
+        )
+    } else if (shown === 'farm') {
+      const f = await read($, farm)
+      const picture = farmSvg(f, isAnimated)
+      const ripe = f.plots.filter(v => v >= RIPE).length
+      const price = plotPrice(f.plots.length)
+
+      body = (
+        <Box flexDirection="column" gap="sm">
+          {desktop?.Svg !== undefined ? (
+            <desktop.Svg source={picture.source} alt={`Farm: ${f.plots.length} plots, ${ripe} ripe, ${f.coins} coins`} width={picture.width} height={picture.height} isInteractive={isAnimated} />
+          ) : (
+            <Text>{`Farm: ${f.plots.length} plots, ${ripe} ripe, ${f.coins} coins`}</Text>
+          )}
+          <Box gap="sm" flexWrap="wrap">
+            {ripe > 0 && <Button key="farm-harvest" label={`Harvest ${ripe}`} variant="primary" onPress={() => harvestFarm($)} />}
+            {f.plots.length < FARM_MAX && <Button key="farm-buy" label={`Buy a plot: ${price} coins`} onPress={() => buyFarmPlot($)} />}
+          </Box>
+        </Box>
+      )
     } else if (shown === 'wheel') {
       const w = await read($, wheel)
       const picture = w.picked < 0 ? null : wheelSvg(w.choices, w.picked, isAnimated && now - w.at < FRESH_GAME_MS)
@@ -1533,10 +1647,11 @@ export const register: Register = on => {
 
       return { text: 'Pick your creature in the panel.' }
     }
-    const found = CREATURES.find(c => c.id === wanted)
+    const isFound = await read($, secretFound)
+    const found = CREATURES.filter(c => c.isSecret !== true || isFound).find(c => c.id === wanted)
 
     if (found === undefined) {
-      return { text: `Choose one of: ${CREATURES.map(c => c.id).join(', ')}.` }
+      return { text: `Choose one of: ${CREATURES.filter(c => c.isSecret !== true || isFound).map(c => c.id).join(', ')}.` }
     }
     await pickCreature($, found.id)
 
@@ -1550,6 +1665,7 @@ export const register: Register = on => {
     const chosen = await read($, creature)
     const pal = await read($, friend)
     const isMoving = await isOn($, 'banners')
+    const isFound = await read($, secretFound)
 
     return (
       <Box flexDirection="column" padding="sm" gap="sm">
@@ -1562,17 +1678,17 @@ export const register: Register = on => {
         <Input key="creature-name" label="Name" placeholder="New name, then Enter" value="" onSubmit={(v: string) => (v.trim() === '' ? undefined : renameCreature($, v))} />
         <Text weight="bold">Hats</Text>
         <Box gap="xs" flexWrap="wrap">
-          {HATS.map(item => (
+          {HATS.filter(item => item.at >= 0 || isFound).map(item => (
             <Button
               key={`hat-${item.id}`}
-              label={isUnlocked(item.id, pal.tasks) ? item.name : `${item.name} (at ${item.at})`}
+              label={isUnlocked(item.id, pal.tasks, isFound) ? item.name : `${item.name} (at ${item.at})`}
               {...(item.id === pal.hat ? { variant: 'primary' as const } : {})}
               onPress={() => wear($, item.id)}
             />
           ))}
         </Box>
         <Text weight="bold">Creatures</Text>
-        {CREATURES.map(c => (
+        {CREATURES.filter(c => c.isSecret !== true || isFound).map(c => (
           <Box gap="md" alignItems="center">
             {Svg !== undefined && <Svg source={petSvg('happy', isMoving, c.id)} alt={c.name} width={99} height={78} isInteractive />}
             <Button key={`creature-${c.id}`} label={c.id === chosen ? `${c.name} (yours)` : c.name} {...(c.id === chosen ? { variant: 'primary' as const } : {})} onPress={() => pickCreature($, c.id)} />

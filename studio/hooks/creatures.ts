@@ -2,15 +2,17 @@
 
 import type { Mood } from './pure'
 
-export type Creature = 'pip' | 'cat' | 'fox' | 'axolotl' | 'robot' | 'dragon'
+export type Creature = 'pip' | 'cat' | 'fox' | 'axolotl' | 'robot' | 'dragon' | 'pixel'
 
-export const CREATURES: readonly { id: Creature; name: string }[] = [
+export const CREATURES: readonly { id: Creature; name: string; isSecret?: true }[] = [
   { id: 'pip', name: 'Pip the blob' },
   { id: 'cat', name: 'Cat' },
   { id: 'fox', name: 'Fox' },
   { id: 'axolotl', name: 'Axolotl' },
   { id: 'robot', name: 'Robot' },
   { id: 'dragon', name: 'Dragon' },
+  // found by typing the secret code on a game board
+  { id: 'pixel', name: 'Rainbow pixel', isSecret: true },
 ]
 
 export const creatureOf = (v: unknown): Creature => CREATURES.find(c => c.id === v)?.id ?? 'pip'
@@ -44,6 +46,15 @@ export const partsOf = (kind: Creature, mood: Mood): { behind: string; body: str
 
   if (kind === 'dragon') {
     return { behind: '<g class="fl"><path d="M10 28 0 16l1 18 4-3 3 7Z" fill="#2fae7a"/></g><g class="fr"><path d="M48 28l10-12-1 18-4-3-3 7Z" fill="#2fae7a"/></g><path d="M15 14 12 1l12 8ZM43 14l3-13-12 8Z" fill="#ffd36a"/>', body: blob('#4fd68c'), over: '<path d="M17 40c4 8 20 8 24 0" fill="none" stroke="#bff2d4" stroke-width="4" stroke-linecap="round"/>' }
+  }
+
+  if (kind === 'pixel') {
+    // a blocky body in rainbow stripes, row by row
+    const rows = [[14, 44], [10, 48], [8, 50], [6, 52], [6, 52], [6, 52], [8, 50], [10, 48]]
+    const colors = ['#FF5F5F', '#FF9A3D', '#FFD36A', '#4FD68C', '#4FB3FF', '#7F77DD', '#C58BFF', '#FF7FB0']
+    const body = rows.map(([from, to], i) => `<rect x="${from}" y="${8 + i * 5}" width="${to! - from!}" height="5.2" fill="${colors[i]}"/>`).join('')
+
+    return { behind: '<rect x="10" y="2" width="6" height="6" fill="#FFD36A"/><rect x="42" y="2" width="6" height="6" fill="#FFD36A"/>', body, over: '<rect x="12" y="18" width="34" height="18" rx="3" fill="#ffffff" opacity="0.55"/>' }
   }
 
   return { behind: '', body: blob(light), over: '' }

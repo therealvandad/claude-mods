@@ -3,11 +3,11 @@
 
 import type { ClientModule } from 'claude-code'
 
-import { boardOf, newSnake, SNAKE_MS, stepSnake, steer } from './games'
+import { boardOf, newSnake, SNAKE_MS, stepSnake, steer, typed } from './games'
 import type { Snake } from './games'
 
 type Props = { best: number }
-type State = { game: Snake; posted: boolean }
+type State = { game: Snake; posted: boolean; keys?: string[] }
 
 const PAINT = { empty: '#1B2040', body: '#1D9E75', head: '#4FF0C8', food: '#FF7FB0' } as const
 
@@ -28,7 +28,7 @@ const SnakeBoard: ClientModule<Props, State> = (props, surface) => {
       if (isEnded) {
         surface.post({ score: game.score })
       }
-      surface.setState({ game, posted: now.posted || isEnded })
+      surface.setState({ ...now, game, posted: now.posted || isEnded })
     })
     surface.onKey(e => {
       const now = surface.state
@@ -36,11 +36,13 @@ const SnakeBoard: ClientModule<Props, State> = (props, surface) => {
       if (now === undefined) {
         return
       }
-      const game = steer(now.game, e.key)
+      const code = typed(now.keys ?? [], e.key)
 
-      if (game !== now.game) {
-        surface.setState({ game, posted: game.isOver ? now.posted : false })
+      if (code.isSecret) {
+        surface.post({ secret: true })
       }
+      const game = steer(now.game, e.key)
+      surface.setState({ game, posted: game.isOver ? now.posted : false, keys: code.keys })
     })
   }
   const game = surface.state?.game ?? newSnake()
