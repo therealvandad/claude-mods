@@ -58,6 +58,8 @@ import { addFinish, addTurn, langOf, toolName, addTyped, busiestHour, dateOf, em
 import type { ShelfMove, Stats } from './stats'
 import { commitMessage, commitSvg, crashSvg, createdSvg, deletedBy, deletedSvg, exitCodeOf, FRESH_MS, goodbyeSvg, isPushCommand, levelUpSvg, passedCount, pushSvg, pushTarget, squashSvg, stepSvg, testsSvg } from './moments'
 import type { Moment } from './moments'
+import { BUCKETS, bucketOf, choicesOf, DEFAULT_CHOICES, diceOf, GUESS_WINDOW_MS, guessScoreOf, NO_GUESSES, rollSvg, rollText, scoreGuess, wheelSvg } from './games'
+import type { Bucket, GuessScore, Roll } from './games'
 import type { Hat } from './hats'
 import type { Building, Card, Chart, Compared, Drawing, Mood, Todo, Touched } from './pure'
 
@@ -129,6 +131,15 @@ const shelf = atom({ plugin: 'studio', key: 'shelf' } as const, [] as string[], 
 const yearSlide = atom({ plugin: 'studio', key: 'yearSlide' } as const, 0)
 const moments = atom({ plugin: 'studio', key: 'moments' } as const, {} as Record<string, Moment>, { shape: 'moments-1' })
 const levelUp = atom({ plugin: 'studio', key: 'levelUp' } as const, { level: 0, title: '', at: 0 }, { shape: 'levelup-1' })
+const gamesTab = atom({ plugin: 'studio', key: 'gamesTab' } as const, 'snake' as 'snake' | 'wheel' | 'dice' | 'guess')
+const snakeBest = atom({ plugin: 'studio', key: 'snakeBest' } as const, 0)
+const wheel = atom({ plugin: 'studio', key: 'wheel' } as const, { choices: [] as string[], picked: -1, at: 0 }, { shape: 'wheel-1' })
+const roll = atom({ plugin: 'studio', key: 'roll' } as const, { kind: 'coin' as 'coin' | 'dice', faces: [] as number[], sides: 2, at: 0 }, { shape: 'roll-1' })
+const guessNow = atom({ plugin: 'studio', key: 'guessNow' } as const, '' as '' | Bucket)
+const guessScore = atom({ plugin: 'studio', key: 'guessScore' } as const, NO_GUESSES as GuessScore, { shape: 'guess-1' })
+const GAMES_PANE = 'studio-games'
+// a fresh spin or roll moves; drawn again later, it is shown where it stopped
+const FRESH_GAME_MS = 4000
 const goodbye = atom({ plugin: 'studio', key: 'goodbye' } as const, false)
 const ranks = atom({ plugin: 'studio', key: 'ranks' } as const, [] as string[], { shape: 'ranks-1' })
 const TROPHY_TABS = [
@@ -413,6 +424,62 @@ const byeCard = async (d: Dollar, width: number, isMoving: boolean, Svg: Element
   const card = goodbyeSvg(petSvg('happy', isMoving, await read(d, creature), pal.hat, false), pal.name, totals, width, isMoving)
 
   return <Svg source={card.source} alt={`Goodbye from ${pal.name}: ${totals.tasks} tasks today, ${totals.files} files, ${totals.passed} test runs passed, ${totals.streak} day streak. ${tasks} tasks in all.`} width={card.width} height={card.height} isInteractive={isMoving} />
+}
+
+/** The guess made on the strip, scored against how long the task really took. */
+const scoreTheGuess = async (d: Dollar, ms: number) => {
+  const guessed = await read(d, guessNow)
+
+  if (guessed === '') {
+    return
+  }
+  const { next, isRight } = scoreGuess(guessScoreOf(await d.store.get('guess')), guessed, ms)
+  await d.store.set('guess', next)
+  await update(d, guessScore, () => next)
+  await update(d, guessNow, () => '')
+  const took = BUCKETS.find(b => b.id === bucketOf(ms))?.label.toLowerCase() ?? ''
+  d.ui.toast(isRight ? `Right: it took ${took}. +10 points (${next.points}), ${next.streak} in a row.` : `It took ${took}. No points this time; ${next.points} in all.`)
+}
+
+const openGames = async (d: Dollar, to?: 'snake' | 'wheel' | 'dice' | 'guess') => {
+  const best = await d.store.get('snakeBest').catch(() => undefined)
+  await update(d, snakeBest, () => (typeof best === 'number' ? best : 0))
+  const score = guessScoreOf(await d.store.get('guess').catch(() => undefined))
+  await update(d, guessScore, () => score)
+
+  if (to !== undefined) {
+    await update(d, gamesTab, () => to)
+  }
+  await d.ui.open({ id: GAMES_PANE, title: 'Games' })
+}
+
+/** The open items of the to-do list, or the usual choices. */
+const spinChoices = async (d: Dollar, said: string): Promise<string[]> => {
+  const given = choicesOf(said)
+
+  if (given.length >= 2) {
+    return given
+  }
+  const open = (await read(d, todos)).filter(t => !t.isDone).map(t => t.text.slice(0, 40)).slice(0, 12)
+
+  return open.length >= 2 ? open : [...DEFAULT_CHOICES]
+}
+
+const spin = async (d: Dollar, said: string): Promise<string> => {
+  const choices = await spinChoices(d, said)
+  const picked = Math.floor(Math.random() * choices.length)
+  const at = await d.clock.now()
+  await update(d, wheel, () => ({ choices, picked, at }))
+
+  return choices[picked] ?? ''
+}
+
+const throwDice = async (d: Dollar, kind: 'coin' | 'dice', count = 1, sides = 6): Promise<Roll> => {
+  const r: Roll = kind === 'coin' ? { kind, faces: [Math.random() < 0.5 ? 1 : 2], sides: 2 } : { kind, faces: Array.from({ length: count }, () => 1 + Math.floor(Math.random() * sides)), sides }
+  const at = await d.clock.now()
+  await update(d, roll, () => ({ ...r, at }))
+
+  return r
 }
 
 const openTrophies = async (d: Dollar) => {
@@ -730,6 +797,10 @@ export const register: Register = on => {
       ['whatsnew', "What's new, from your commits: /whatsnew [folder] [7d | 30]"],
       ['creature', 'Your creature: /creature [cat | fox | axolotl | robot | dragon | pip | pet | name <new name>]'],
       ['goodbye', "A goodbye card with today's totals"],
+      ['games', 'Games while Claude works: Snake, a spin wheel, coin and dice, guess the time'],
+      ['spin', 'Spin a wheel: /spin a, b, c (your open to-dos when none are given)'],
+      ['flip', 'Flip a coin'],
+      ['roll', 'Roll dice: /roll, /roll 2d6, /roll d20'],
       ['trophies', 'Profile, quests, records, badges, stats and your year: /trophies rank to rename ranks'],
     ] as const) {
       await $.command.register({ name, description }).catch(() => undefined)
@@ -800,6 +871,7 @@ export const register: Register = on => {
       sleepTimer = undefined
       await update($, trophy, () => false)
       await update($, goodbye, () => false)
+      await update($, guessNow, () => '')
       await setMood($, 'watching')
       await startProgress($).catch(() => undefined)
     }
@@ -1011,6 +1083,7 @@ export const register: Register = on => {
     }
     turnMs = e.durationMs
     turnWords = wordsIn(e.answer)
+    await scoreTheGuess($, e.durationMs).catch(() => undefined)
     await countTask($).catch(() => undefined)
     const tail = tailOf(e.answer)
     const trail = (await isOn($, 'trail')) ? trailLine(turnTouched) : ''
@@ -1101,6 +1174,8 @@ export const register: Register = on => {
 
     const isHundred = (await read($, trophy)) && (await isOn($, 'badges'))
     const isBye = await read($, goodbye)
+    const guessed = await read($, guessNow)
+    const isGuessing = isRunning && run.state === 'working' && guessed === '' && run.now - run.startedAt < GUESS_WINDOW_MS && (await isOn($, 'guess'))
     const reached = await read($, levelUp)
     const isLevel = reached.level > 0 && !isHundred && (await isOn($, 'badges'))
 
@@ -1174,6 +1249,15 @@ export const register: Register = on => {
               </Button>
             </Box>
             <Svg source={strip.source} alt="Timeline of this task" width={strip.width} height={strip.height} />
+            {isGuessing && (
+              <Box gap="xs" alignItems="center" flexWrap="wrap">
+                <Text dimColor>How long will this take?</Text>
+                {BUCKETS.map(b => (
+                  <Button key={`guess-${b.id}`} label={b.label} onPress={() => update($, guessNow, () => b.id)} />
+                ))}
+              </Box>
+            )}
+            {guessed !== '' && run.state === 'working' && <Text dimColor>{`You guessed: ${BUCKETS.find(b => b.id === guessed)?.label.toLowerCase()}`}</Text>}
           </Box>
         )}
         {stroll !== null && <Svg source={stroll.source} alt={words} width={stroll.width} height={stroll.height} isInteractive />}
@@ -1184,6 +1268,135 @@ export const register: Register = on => {
           {clockText !== '' && <Text weight="semibold">{clockText}</Text>}
           <Button key="band-go" label="All tools" onPress={() => openGo($)} />
         </Box>
+      </Box>
+    )
+  })
+
+  on('command.run', { command: 'games' }, async $ => {
+    await openGames($)
+
+    return { text: 'Games opened. Click the Snake board, then use the arrow keys.' }
+  })
+
+  on('command.run', { command: 'spin' }, async ($, e) => {
+    const won = await spin($, e.args)
+    await openGames($, 'wheel')
+
+    return { text: `The wheel says: ${won}` }
+  })
+
+  on('command.run', { command: 'flip' }, async $ => {
+    const r = await throwDice($, 'coin')
+    await openGames($, 'dice')
+
+    return { text: `${rollText(r)}.` }
+  })
+
+  on('command.run', { command: 'roll' }, async ($, e) => {
+    const asked = diceOf(e.args)
+
+    if (asked === null) {
+      return { text: 'Roll one to ten dice of 2 to 100 sides: /roll, /roll 2d6, /roll d20.' }
+    }
+    const r = await throwDice($, 'dice', asked.count, asked.sides)
+    await openGames($, 'dice')
+
+    return { text: `${rollText(r)}.` }
+  })
+
+  // Snake posts its score when a game ends; the best one is kept
+  on('ui.message', async ($, e, next) => {
+    const data = (e as unknown as { data?: { score?: unknown }; element?: string }).data
+    const score = typeof data?.score === 'number' && Number.isFinite(data.score) ? Math.max(0, Math.floor(data.score)) : null
+
+    if ((e as unknown as { element?: string }).element !== 'snake' || score === null) {
+      return next(e)
+    }
+
+    if (score > (await read($, snakeBest))) {
+      await update($, snakeBest, () => score)
+      await $.store.set('snakeBest', score).catch(() => undefined)
+    }
+
+    return next(e)
+  })
+
+  on('ui.render', { component: 'Pane', requestId: GAMES_PANE }, async ($, e) => {
+    const ui = $.ui.resolve(e)
+    const { Box, Text, Button } = ui
+    const desktop = e.surface === 'desktop' ? (ui as ElementTable<'desktop'>) : undefined
+    const Client = (ui as unknown as { Client?: ElementTable<'desktop'>['Client'] }).Client
+    const shown = await read($, gamesTab)
+    const now = await $.clock.now()
+    const isAnimated = await isOn($, 'banners')
+    const tabs = [
+      ['snake', 'Snake'],
+      ['wheel', 'Wheel'],
+      ['dice', 'Coin and dice'],
+      ['guess', 'Guess'],
+    ] as const
+    let body: unknown = null
+
+    if (shown === 'snake') {
+      body =
+        Client === undefined ? (
+          <Text dimColor>Snake plays in the desktop app and the terminal.</Text>
+        ) : (
+          <Client key="snake" module="./snake.tsx" props={{ best: await read($, snakeBest) }} width={36} height={14} />
+        )
+    } else if (shown === 'wheel') {
+      const w = await read($, wheel)
+      const picture = w.picked < 0 ? null : wheelSvg(w.choices, w.picked, isAnimated && now - w.at < FRESH_GAME_MS)
+      const won = w.choices[w.picked] ?? ''
+
+      body = (
+        <Box flexDirection="column" gap="sm">
+          {picture !== null && desktop?.Svg !== undefined && <desktop.Svg source={picture.source} alt={`The wheel stopped on ${won}`} width={picture.width} height={picture.height} isInteractive={isAnimated} />}
+          {picture === null && <Text dimColor>Spin to pick from your open to-dos, or type /spin tests, docs, dark mode.</Text>}
+          {picture !== null && desktop?.Svg === undefined && <Text weight="bold">{`The wheel says: ${won}`}</Text>}
+          <Box gap="sm" flexWrap="wrap">
+            <Button key="wheel-spin" label={picture === null ? 'Spin' : 'Spin again'} variant="primary" onPress={() => spin($, w.picked < 0 ? '' : w.choices.join(','))} />
+            {won !== '' && <Button key="wheel-use" label="Work on this" onPress={() => fill($, `Let's work on this next: ${won}`)} />}
+          </Box>
+        </Box>
+      )
+    } else if (shown === 'dice') {
+      const r = await read($, roll)
+      const picture = r.faces.length === 0 ? null : rollSvg(r, isAnimated && now - r.at < FRESH_GAME_MS)
+
+      body = (
+        <Box flexDirection="column" gap="sm">
+          {picture !== null && desktop?.Svg !== undefined && <desktop.Svg source={picture.source} alt={rollText(r)} width={picture.width} height={picture.height} isInteractive={isAnimated} />}
+          {picture === null && <Text dimColor>Flip a coin or roll dice. /roll 2d6 and /roll d20 work too.</Text>}
+          {picture !== null && desktop?.Svg === undefined && <Text weight="bold">{rollText(r)}</Text>}
+          <Box gap="sm" flexWrap="wrap">
+            <Button key="dice-flip" label="Flip a coin" onPress={() => throwDice($, 'coin')} />
+            <Button key="dice-1d6" label="Roll a die" onPress={() => throwDice($, 'dice', 1, 6)} />
+            <Button key="dice-2d6" label="Roll two dice" onPress={() => throwDice($, 'dice', 2, 6)} />
+            <Button key="dice-d20" label="Roll a d20" onPress={() => throwDice($, 'dice', 1, 20)} />
+          </Box>
+        </Box>
+      )
+    } else {
+      const s = await read($, guessScore)
+
+      body = (
+        <Box flexDirection="column" gap="xs">
+          <Text>For the first 20 seconds of each task, the progress strip asks how long it will take.</Text>
+          <Text weight="bold">{`${s.points} points · ${s.right} right of ${s.played} · streak ${s.streak}, best ${s.best}`}</Text>
+          {!(await isOn($, 'guess')) && <Text dimColor>Guessing is switched off. Turn it on in /mmsettings, under Studio.</Text>}
+        </Box>
+      )
+    }
+
+    return (
+      <Box flexDirection="column" padding="sm" gap="sm">
+        <Box gap="xs" flexWrap="wrap">
+          {tabs.map(([id, label]) => (
+            <Button key={`games-tab-${id}`} label={label} {...(id === shown ? { variant: 'primary' as const } : {})} onPress={() => update($, gamesTab, () => id)} />
+          ))}
+        </Box>
+        {body as never}
       </Box>
     )
   })

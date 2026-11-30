@@ -41,6 +41,7 @@ export const ENTRIES: readonly Entry[] = [
   entry('Lists', 'Links', 'links', 'urls web'),
   entry('Lists', 'Commands that worked', 'ran', 'shell history terminal'),
   entry('Lists', 'Running servers', 'servers', 'ports localhost'),
+  entry('Pictures', 'Games: Snake, wheel, dice', 'games', 'play snake fun spin wheel coin dice guess bored waiting'),
   entry('Your work', 'Say goodbye for today', 'goodbye', 'end of day totals bye done'),
   entry('Pictures', 'Profile, quests and badges', 'trophies', 'achievements xp level streak trophy medals records card'),
   entry('Pictures', 'Whiteboard', 'whiteboard', 'diagram draw'),

@@ -29,6 +29,7 @@ export const FEATURES: readonly Feature[] = [
   { id: 'progress', label: 'Progress strip above the message box (hover for the card)' },
   { id: 'fireworks', label: 'Fireworks on the finish card of big tasks' },
   { id: 'badges', label: 'Badges, levels, streaks and quests' },
+  { id: 'guess', label: 'Guess how long a task takes, on the progress strip' },
   { id: 'moments', label: 'Moments under tool rows: commit stamp, push plane, bug squash, +1s' },
 ]
 
