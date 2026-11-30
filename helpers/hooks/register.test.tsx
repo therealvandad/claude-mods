@@ -134,6 +134,15 @@ test('a commit that would include .env is held until allowed once', async ($, on
   expect(((await bash($, 'git commit -m x')) as any).deny).toContain('.env')
 })
 
+test('a commit that removes .env from git is not held', async ($, on) => {
+  const w = world(on)
+  // with deletions left out, git names only the kept file
+  w.git['--diff-filter=d'] = 'src/a.ts\n'
+  w.git['diff --cached'] = 'src/a.ts\n.env\n'
+  await $.session.start(START)
+  expect(((await bash($, 'git rm --cached .env && git commit -m "stop tracking env"')) as any).deny).toBeUndefined()
+})
+
 test('changes panel: files with counts, commit message and remembered test command only fill the box', async ($, on) => {
   const w = world(on)
   w.git['diff --no-color'] = '@@ -1 +1 @@\n-a\n+c\n'

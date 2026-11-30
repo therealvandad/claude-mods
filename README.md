@@ -19,7 +19,7 @@ Start with the set below. `cockpit` needs `motion` and `settings`; install those
 | Mod | What it does | Tests |
 | --- | --- | --- |
 | `cockpit` | One tabbed cockpit pane (overview, tool timeline, files, todo, history, errors, links, palette) plus a git/spend band, forecasts, shelves and pins | 108 |
-| `helpers` | Quiet helpers: plain-words approvals, delete preview, secret, commit and upload guards, changes and steps panels, time and cost under replies, welcome-back summary, right-click extras, notes and /quietmode | 29 |
+| `helpers` | Quiet helpers: plain-words approvals, delete preview, secret, commit and upload guards, changes and steps panels, time and cost under replies, welcome-back summary, right-click extras, notes and /quietmode | 30 |
 | `sidekick` | Claim checker, loose ends, standing rules, prompt queue, daily summary, project card, running servers, file rewind, sensitive-file and branch warnings, right-click teach and prove | 8 |
 | `studio` | A whiteboard Claude can draw on, a creature above the message box, a task board, before and after views, a note of installs, deletes and websites, a morning briefing and optional reply summaries | 56 |
 | `motion` | Calm motion for the interface: eased gauges, number tickers, status typing and pulse, tool-row shimmer and check pops, spring timer ring, idle breathing, test celebration, and a /motion on\|off switch | 26 |
@@ -143,7 +143,7 @@ These are extras. Many overlap, and installing them all at once makes the app cl
 ## Status
 
 - Built and tested on macOS with Claude Code 2.1.330. Other systems are untested.
-- 2363 automated tests across 49 mods pass; 2 mods have no tests. Tests do not paint the screen, so a passing mod can still look wrong in the app.
+- 2364 automated tests across 49 mods pass; 2 mods have no tests. Tests do not paint the screen, so a passing mod can still look wrong in the app.
 - The safety mods (`tool-guard`, `safety-pro`, `controls`, `control-kit`) and the guards in `helpers` are aids, **not a security boundary**. Do not rely on them to stop a harmful command.
 - The marketplace is named `local-mods`.
 

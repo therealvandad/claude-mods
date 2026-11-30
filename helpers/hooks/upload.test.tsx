@@ -77,6 +77,11 @@ test('upload commands are recognised, with their folder', async () => {
   expect(uploadsOf('curl -d @data.json http://localhost:3000/x')).toEqual([])
   expect((uploadsOf('curl -F "f=@notes.txt" https://paste.example') as any[])[0]).toMatchObject({ kind: 'files', paths: ['notes.txt'] })
   expect((uploadsOf('scp a.txt b.txt me@box:/tmp') as any[])[0]).toMatchObject({ paths: ['a.txt', 'b.txt'] })
+  // the key that logs in, the port and ssh options are not files being sent
+  expect((uploadsOf('scp -i ~/.ssh/id_rsa -P 2222 -o StrictHostKeyChecking=no build.zip me@host:/tmp') as any[])[0]).toMatchObject({ paths: ['build.zip'] })
+  expect((uploadsOf('rsync -az -e "ssh -i ~/.ssh/id_ed25519" --exclude node_modules dist/ me@host:/srv') as any[])[0]).toMatchObject({ paths: ['dist/'] })
+  // a key that is itself copied still counts
+  expect((uploadsOf('scp ~/.ssh/id_rsa me@host:/tmp') as any[])[0]).toMatchObject({ paths: ['~/.ssh/id_rsa'] })
   expect((uploadsOf('gh release create v1 dist/app.zip') as any[])[0]).toMatchObject({ paths: ['dist/app.zip'] })
   expect((uploadsOf('npm publish') as any[])[0]).toMatchObject({ kind: 'package' })
 })

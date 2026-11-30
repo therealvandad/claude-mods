@@ -227,14 +227,15 @@ const riskyInCommit = async (d: Dollar, command: string): Promise<string[]> => {
   if (!plan.isCommit) {
     return []
   }
-  const files = [...(await gitNames(d, 'diff', '--cached', '--name-only')), ...plan.added]
+  const files = [...(await gitNames(d, 'diff', '--cached', '--name-only', '--diff-filter=d')), ...plan.added]
 
   if (plan.isAll) {
-    files.push(...(await gitNames(d, 'diff', '--name-only')))
+    files.push(...(await gitNames(d, 'diff', '--name-only', '--diff-filter=d')))
   }
 
   if (plan.isAddAll) {
-    files.push(...(await gitNames(d, 'ls-files', '--others', '--modified', '--exclude-standard')))
+    const gone = new Set(await gitNames(d, 'ls-files', '--deleted', '--exclude-standard'))
+    files.push(...(await gitNames(d, 'ls-files', '--others', '--modified', '--exclude-standard')).filter(f => !gone.has(f)))
   }
 
   return [...new Set(riskyFiles(files))]

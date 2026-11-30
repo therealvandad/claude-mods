@@ -23,6 +23,31 @@ export const expand = (path: string, home: string): string | null => {
 
 const flagless = (w: readonly string[]) => w.filter(x => !x.startsWith('-') && !/^\d?[<>]/.test(x))
 
+// options of scp and rsync that take the next word as their value: a key, a port, a program, a pattern
+const COPY_VALUE = new Set([
+  '-i', '-P', '-o', '-F', '-c', '-l', '-S', '-J', '-D', '-X', '-B',
+  '-e', '--rsh', '-f', '--filter', '--exclude', '--include', '--exclude-from', '--include-from',
+  '--password-file', '--log-file', '--timeout', '--port', '-T', '--temp-dir', '--chmod', '--chown',
+  '--partial-dir', '--backup-dir', '-M', '--remote-option', '--rsync-path', '--compare-dest', '--link-dest',
+])
+
+/** The words of a copy command that are files or the destination: options and their values left out. */
+export const copyOperands = (w: readonly string[]): string[] => {
+  const out: string[] = []
+
+  for (let i = 0; i < w.length; i += 1) {
+    const x = w[i] ?? ''
+
+    if (COPY_VALUE.has(x)) {
+      i += 1
+    } else if (!x.startsWith('-') && !/^\d?[<>]/.test(x)) {
+      out.push(x)
+    }
+  }
+
+  return out
+}
+
 const gitCall = (w: readonly string[]): { sub: string; dir: string; rest: string[] } => {
   let i = 1
   let dir = ''
@@ -95,7 +120,7 @@ export const uploadsOf = (command: string): Upload[] => {
         found.push({ kind: 'files', dir, what: 'a file sent with curl', paths })
       }
     } else if ((cmd === 'scp' || cmd === 'rsync') && !isDry) {
-      const list = flagless(w.slice(1))
+      const list = copyOperands(w.slice(1))
       const to = list[list.length - 1] ?? ''
       const paths = list.slice(0, -1).filter(p => !p.includes(':'))
 
