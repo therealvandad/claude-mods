@@ -906,7 +906,7 @@ export const CATALOG: readonly CatalogMod[] = [
   },
   {
     "name": "cockpit",
-    "version": "0.19.0",
+    "version": "0.20.0",
     "description": "One tabbed cockpit pane (overview, tool timeline, files, todo, history, errors, links, palette) plus a git/spend band, forecasts, shelves and pins",
     "help": "cockpit",
     "helpDesc": "Open the cockpit pane: /cockpit [overview|timeline|files|todo|history|errors|links|palette]",
@@ -2387,7 +2387,7 @@ export const CATALOG: readonly CatalogMod[] = [
   },
   {
     "name": "mod-manager",
-    "version": "0.33.0",
+    "version": "0.34.0",
     "description": "Front door for a collection of mods and other Claude plugins: catalog, installed list, bundles, remote update check, and install/enable/disable/update/uninstall command lines you can copy or run after a two-step confirm; a Features tab turns each mod's pop-up…",
     "help": "mm",
     "helpDesc": "Mod manager: open the pane and list every command",

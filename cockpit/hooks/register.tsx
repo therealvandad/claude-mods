@@ -1,4 +1,4 @@
-import { ATMOSPHERE_NAMES, atmosphereLayer, atmosphereOf, ATMOSPHERES } from './atmosphere'
+import { ATMOSPHERE_NAMES, atmosphereLayer, atmosphereOf, ATMOSPHERES, streakOf } from './atmosphere'
 import type { Atmosphere } from './atmosphere'
 import { atom, read, update } from 'claude-code'
 import type { ElementTable, Hook, Register, Timer } from 'claude-code'
@@ -1520,8 +1520,11 @@ export const register: Register = on => {
     const hour = how.daytime === true ? at.getHours() : null
     const atmosphere = atmosphereOf(how.atmosphere)
     // the real mood, even with the living backdrop off: weather follows the tests either way
-    const actions = atmosphere === 'constellation' || atmosphere === 'grid' ? (await read($, barLive)).calls : 0
-    const layer = atmosphereLayer(atmosphere, { isMoving, mood: await read($, moodAtom), hour: at.getHours(), month: at.getMonth(), actions })
+    const live = await read($, barLive)
+    const actions = atmosphere === 'constellation' || atmosphere === 'grid' ? live.calls : 0
+    const steps = { done: live.tasks.filter(t => t.status === 'completed').length, total: live.tasks.length }
+    const streak = atmosphere === 'campfire' ? streakOf(await read($, daily), at.getTime()) : 0
+    const layer = atmosphereLayer(atmosphere, { isMoving, mood: await read($, moodAtom), hour: at.getHours(), month: at.getMonth(), actions, steps, streak })
 
     return <Svg source={scene(wanted, isMoving, mood, hour, layer)} alt={atmosphere === 'off' ? 'A slow, soft backdrop' : `A slow, soft backdrop with ${ATMOSPHERE_NAMES[atmosphere].toLowerCase()}`} isInteractive />
   })

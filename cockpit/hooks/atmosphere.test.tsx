@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { atmosphereLayer, atmosphereOf, ATMOSPHERES, CONSTELLATION_MAX } from './atmosphere'
+import { atmosphereLayer, atmosphereOf, ATMOSPHERES, CONSTELLATION_MAX, fireScale, streakOf } from './atmosphere'
 import type { Air } from './atmosphere'
 import { scene } from './premium'
 
@@ -58,4 +58,19 @@ test('the seasons follow the month, the weather the tests, the constellation the
   expect([lines(0), lines(3), lines(500)]).toEqual([0, 3, CONSTELLATION_MAX])
   // the starfield moves faster while Claude works
   expect(atmosphereLayer('stars', { ...AIR, mood: 'working' })).toContain('dur="45.0s"')
+})
+
+test('the sky follows the hour, the planet the steps, the campfire the streak', () => {
+  expect(atmosphereLayer('sky', { ...AIR, hour: 13 })).toContain('#FFD36A')
+  expect(atmosphereLayer('sky', { ...AIR, hour: 23 })).toContain('#EEF2FF')
+  expect(atmosphereLayer('planet', { ...AIR, steps: { done: 2, total: 4 } })).toContain('stroke="#FFD36A"')
+  expect(atmosphereLayer('planet', { ...AIR, steps: { done: 0, total: 0 } })).not.toContain('stroke="#FFD36A"')
+  expect([fireScale(0), fireScale(5), fireScale(100)].map(n => Math.round(n * 100) / 100)).toEqual([0.8, 1.9, 3])
+  expect((atmosphereLayer('campfire', { ...AIR, streak: 4 }).match(/<circle cx="[^"]+" cy="860" r="[0-9.]+" fill="#FFD36A"/g) ?? []).length).toBe(12)
+  const day = (d: number) => new Date(2026, 10, d, 12).getTime()
+  const keys = (list: number[]) => Object.fromEntries(list.map(d => [`2026-11-${String(d).padStart(2, '0')}`, {}]))
+  expect(streakOf(keys([27, 28, 29, 30]), day(30))).toBe(4)
+  // today not started yet: yesterday's run still counts
+  expect(streakOf(keys([27, 28, 29]), day(30))).toBe(3)
+  expect(streakOf(keys([25, 26]), day(30))).toBe(0)
 })
