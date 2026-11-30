@@ -56,6 +56,8 @@ declare module 'claude-code' {
           weekLastDay: number
           weekPaid: boolean
           dayErrors: number
+          dayFiles: number
+          dayPassed: number
           bestDay: number
           longestMs: number
           mostFiles: number
@@ -67,8 +69,9 @@ declare module 'claude-code' {
       ranks: Shaped<string[]>
       shelf: Shaped<string[]>
       yearSlide: number
-      moments: Shaped<Record<string, { kind: 'commit' | 'push' | 'squash' | 'tests'; at: number; note: string; n: number }>>
+      moments: Shaped<Record<string, { kind: 'commit' | 'push' | 'squash' | 'tests' | 'step' | 'created' | 'deleted' | 'crash'; at: number; note: string; n: number }>>
       levelUp: Shaped<{ level: number; title: string; at: number }>
+      goodbye: boolean
       under: Shaped<{ tail: string; short: string; trail: string }[]>
     }
   }

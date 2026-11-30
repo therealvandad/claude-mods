@@ -22,12 +22,15 @@ export type Quests = {
   weekPaid: boolean
   /** failed steps today */
   dayErrors: number
+  /** files changed and task runs with passing tests today */
+  dayFiles: number
+  dayPassed: number
   bestDay: number
   longestMs: number
   mostFiles: number
 }
 
-export const NO_QUESTS: Quests = { day: 0, dayTasks: 0, tests: false, commit: false, docs: false, week: 0, weekTasks: 0, weekPassed: 0, weekDays: 0, weekLastDay: 0, weekPaid: false, dayErrors: 0, bestDay: 0, longestMs: 0, mostFiles: 0 }
+export const NO_QUESTS: Quests = { day: 0, dayTasks: 0, tests: false, commit: false, docs: false, week: 0, weekTasks: 0, weekPassed: 0, weekDays: 0, weekLastDay: 0, weekPaid: false, dayErrors: 0, dayFiles: 0, dayPassed: 0, bestDay: 0, longestMs: 0, mostFiles: 0 }
 
 export const questsOf = (v: unknown): Quests => {
   const raw = (typeof v === 'object' && v !== null ? v : {}) as Record<string, unknown>
@@ -46,7 +49,7 @@ export const weekOf = (day: number): number => Math.floor((day + 3) / 7)
 
 /** The same record as it stands on a given day: yesterday's quests and last week's counts are gone. */
 export const rolled = (q: Quests, today: number): Quests => {
-  const day = q.day === today ? q : { ...q, day: today, dayTasks: 0, tests: false, commit: false, docs: false, dayErrors: 0 }
+  const day = q.day === today ? q : { ...q, day: today, dayTasks: 0, tests: false, commit: false, docs: false, dayErrors: 0, dayFiles: 0, dayPassed: 0 }
 
   return day.week === weekOf(today) ? day : { ...day, week: weekOf(today), weekTasks: 0, weekPassed: 0, weekDays: 0, weekLastDay: 0, weekPaid: false }
 }
@@ -89,6 +92,8 @@ export const advance = (before: Quests, turn: Turn): { next: Quests; xp: number;
     ...q,
     dayTasks: q.dayTasks + 1,
     dayErrors: q.dayErrors + (turn.errors ?? 0),
+    dayFiles: q.dayFiles + turn.files,
+    dayPassed: q.dayPassed + (turn.isPassed ? 1 : 0),
     tests: q.tests || turn.isPassed,
     commit: q.commit || turn.isCommit,
     docs: q.docs || turn.isDocs,

@@ -5,7 +5,7 @@ import { badgeIcon } from './badges'
 import { esc, fit, INK, PANEL_WIDTH, svg, text } from './design'
 import type { Picture } from './look'
 
-export type Moment = { kind: 'commit' | 'push' | 'squash' | 'tests'; at: number; note: string; n: number }
+export type Moment = { kind: 'commit' | 'push' | 'squash' | 'tests' | 'step' | 'created' | 'deleted' | 'crash'; at: number; note: string; n: number }
 
 /** How long after it happens a moment still moves when its row is drawn; after that it is drawn still. */
 export const FRESH_MS = 20_000
@@ -33,6 +33,37 @@ export const commitMessage = (command: string): string => {
   return (said?.[1] ?? said?.[2] ?? said?.[3] ?? '').replace(/\\"/g, '"').replace(/\s+/g, ' ').trim()
 }
 
+/** The files a command removes: rm, rmdir, git rm and trash, by their names. */
+export const deletedBy = (command: string): string[] => {
+  const out: string[] = []
+
+  for (const part of command.split(/&&|\|\||;|\||\n/)) {
+    const words = part.trim().replace(/^(sudo|env|time|nohup)\s+/, '').split(/\s+/)
+    const at = words[0] === 'git' ? words.indexOf('rm') : /^(rm|rmdir|trash|unlink)$/.test(words[0] ?? '') ? 0 : -1
+
+    if (at < 0 || (words[0] === 'git' && at !== 1)) {
+      continue
+    }
+
+    for (const target of words.slice(at + 1).filter(w => w !== '' && !w.startsWith('-') && !/[$`*?]/.test(w))) {
+      const name = target.replace(/["']/g, '').replace(/\/$/, '').split('/').pop() ?? ''
+
+      if (name !== '' && !out.includes(name)) {
+        out.push(name.slice(0, 40))
+      }
+    }
+  }
+
+  return out
+}
+
+/** The exit code a failed command reports, if it says. */
+export const exitCodeOf = (output: string): number | null => {
+  const n = Number(/exit(?:ed)?(?: with)?(?: code| status)?[:\s]+(\d{1,3})\b/i.exec(output)?.[1])
+
+  return Number.isFinite(n) && n > 0 ? n : null
+}
+
 /** How many tests passed, when the runner says so. */
 export const passedCount = (output: string): number | null => {
   const found = [...output.matchAll(/(\d+)\s+(?:tests?\s+)?(?:passed|passing|pass)\b/gi)].pop() ?? [...output.matchAll(/\bTests?:\s+(\d+)\s+passed/gi)].pop() ?? [...output.matchAll(/\bRan\s+(\d+)\s+tests?\b/g)].pop()
@@ -52,7 +83,8 @@ const ground = (id: string, color: string) =>
 const once = (attr: string, values: string, seconds: number, begin = 0, extra = '') =>
   `<animate attributeName="${attr}" values="${values}" dur="${seconds}s" begin="${begin}s" fill="freeze" ${extra}/>`
 
-const SPRING = 'calcMode="spline" keyTimes="0;1" keySplines="0.2 1.6 0.4 1"'
+// a bounce: past the end value, then back to it (spline points must stay between 0 and 1)
+const SPRING = 'calcMode="spline" keyTimes="0;0.7;1" keySplines="0.3 0 0.2 1;0.4 0 0.6 1"'
 
 /** The stamp that slams down on a commit. */
 export const commitSvg = (message: string, isMoving: boolean): Picture => {
@@ -60,7 +92,7 @@ export const commitSvg = (message: string, isMoving: boolean): Picture => {
   const cy = 26
   const stamp = `<g transform="rotate(-8 ${cx} ${cy})"><rect x="${cx - 74}" y="${cy - 18}" width="148" height="36" rx="8" fill="none" stroke="${INK.teal}" stroke-width="3"/>${text(cx, cy + 7, 19, INK.teal, 'COMMITTED', 'text-anchor="middle" font-weight="800" letter-spacing="2"')}</g>`
   const slam = isMoving
-    ? `<g opacity="0">${once('opacity', '0;1', 0.12, 0.15)}<g>${`<animateTransform attributeName="transform" type="scale" values="2.6;1" dur="0.45s" begin="0.15s" fill="freeze" ${SPRING} additive="sum"/>`}<g transform="translate(${-cx} ${-cy})">${stamp}</g></g></g>`
+    ? `<g opacity="0">${once('opacity', '0;1', 0.12, 0.15)}<g>${`<animateTransform attributeName="transform" type="scale" values="2.6;0.92;1" dur="0.45s" begin="0.15s" fill="freeze" ${SPRING} additive="sum"/>`}<g transform="translate(${-cx} ${-cy})">${stamp}</g></g></g>`
     : ''
   const placed = isMoving ? `<g transform="translate(${cx} ${cy})">${slam}</g>` : stamp
   const dust = isMoving
@@ -162,7 +194,7 @@ export const levelUpSvg = (level: number, title: string, width: number, isMoving
     text(cx, cy + 16, 40, INK.gold, `Level ${level}`, 'text-anchor="middle" font-weight="800"'),
     text(cx, cy + 40, 14, INK.text, esc(`You are now ${/^[aeiou]/i.test(title) ? 'an' : 'a'} ${fit(title, 22)}`), 'text-anchor="middle"'),
   ].join('')
-  const pop = isMoving ? `<g opacity="0">${once('opacity', '0;1', 0.2, 0.3)}<g transform="translate(${cx} ${cy})"><g><animateTransform attributeName="transform" type="scale" values="0.6;1" dur="0.5s" begin="0.3s" fill="freeze" ${SPRING}/><g transform="translate(${-cx} ${-cy})">${words}</g></g></g></g>` : words
+  const pop = isMoving ? `<g opacity="0">${once('opacity', '0;1', 0.2, 0.3)}<g transform="translate(${cx} ${cy})"><g><animateTransform attributeName="transform" type="scale" values="0.6;1.08;1" dur="0.5s" begin="0.3s" fill="freeze" ${SPRING}/><g transform="translate(${-cx} ${-cy})">${words}</g></g></g></g>` : words
 
   return {
     width,
@@ -172,6 +204,83 @@ export const levelUpSvg = (level: number, title: string, width: number, isMoving
       `<g clip-path="url(#lvc)"><rect width="${width}" height="${LEVEL_HEIGHT}" fill="${INK.ground}"/>${rings}${sparks}</g>`,
       `<rect x="1" y="1" width="${width - 2}" height="${LEVEL_HEIGHT - 2}" rx="15" fill="none" stroke="${INK.gold}" stroke-width="2"/>`,
       pop,
+    ]),
+  }
+}
+
+const right = (title: string, note: string, color: string) =>
+  text(WIDTH - 14, 32, 15, color, esc(fit(title, 30)), 'text-anchor="end" font-weight="700"') + text(WIDTH - 14, 52, 11, INK.sub, esc(fit(note, 44)), 'text-anchor="end"')
+
+/** A checkmark that draws itself when a step of the task list is done. */
+export const stepSvg = (label: string, done: number, total: number, isMoving: boolean): Picture => {
+  const circle = `<circle cx="50" cy="36" r="${isMoving ? 0 : 22}" fill="${INK.teal}">${isMoving ? `<animate attributeName="r" values="0;25;22" dur="0.45s" begin="0.1s" fill="freeze" ${SPRING}/>` : ''}</circle>`
+  const tick = `<path d="M39 37l8 8 15-17" fill="none" stroke="${INK.ground}" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="40" stroke-dashoffset="${isMoving ? 40 : 0}">${isMoving ? once('stroke-dashoffset', '40;0', 0.5, 0.4) : ''}</path>`
+
+  return { width: WIDTH, height: H, source: svg(WIDTH, H, [ground('sd', INK.teal), circle, tick, right(total > 0 ? `Step ${done} of ${total} done` : 'Step done', label, INK.text)]) }
+}
+
+const SPARKS = [[34, 18], [78, 14], [30, 54], [80, 56], [56, 6], [92, 36]] as const
+
+/** Sparkles around a file that did not exist before. */
+export const createdSvg = (name: string, isMoving: boolean): Picture => {
+  const file = `<path d="M44 16h18l10 10v32H44z" fill="${INK.raised}" stroke="${INK.blue}" stroke-width="2" stroke-linejoin="round"/><path d="M62 16v10h10" fill="none" stroke="${INK.blue}" stroke-width="2"/>`
+  const star = (x: number, y: number, size: number) => `<path d="M${x} ${y - size}L${x + size * 0.3} ${y - size * 0.3}L${x + size} ${y}L${x + size * 0.3} ${y + size * 0.3}L${x} ${y + size}L${x - size * 0.3} ${y + size * 0.3}L${x - size} ${y}L${x - size * 0.3} ${y - size * 0.3}Z" fill="${INK.gold}"/>`
+  const sparks = SPARKS.map(([x, y], i) =>
+    isMoving
+      ? `<g opacity="0" transform="translate(${x} ${y})"><animate attributeName="opacity" values="0;1;0" keyTimes="0;0.35;1" dur="1s" begin="${(0.1 + i * 0.12).toFixed(2)}s" fill="freeze"/><g><animateTransform attributeName="transform" type="scale" values="0.2;1.2;0.6" dur="1s" begin="${(0.1 + i * 0.12).toFixed(2)}s" fill="freeze"/>${star(0, 0, 6)}</g></g>`
+      : i % 2 === 0 ? star(x, y, 4) : '',
+  ).join('')
+
+  return { width: WIDTH, height: H, source: svg(WIDTH, H, [ground('cr', INK.gold), file, sparks, right('New file', name, INK.text)]) }
+}
+
+/** A file breaking into four pieces that fly apart. */
+export const deletedSvg = (names: string, n: number, isMoving: boolean): Picture => {
+  const pieces = [[44, 16, -22, -14, -40], [60, 16, 26, -18, 50], [44, 38, -28, 20, -70], [60, 38, 30, 22, 80]] as const
+  const shards = isMoving
+    ? pieces.map(([x, y, dx, dy, turn]) => `<g><animateTransform attributeName="transform" type="translate" values="0 0;${dx} ${dy}" dur="1s" begin="0.25s" fill="freeze"/><animate attributeName="opacity" values="1;0.3" dur="1s" begin="0.25s" fill="freeze"/><rect x="${x}" y="${y}" width="15" height="21" rx="2" fill="${INK.raised}" stroke="${INK.coral}" stroke-width="2" transform="rotate(0 ${x + 7} ${y + 10})"><animateTransform attributeName="transform" type="rotate" values="0 ${x + 7} ${y + 10};${turn} ${x + 7} ${y + 10}" dur="1s" begin="0.25s" fill="freeze"/></rect></g>`).join('')
+    : pieces.map(([x, y, dx, dy, turn]) => `<rect x="${x + dx / 3}" y="${y + dy / 3}" width="15" height="21" rx="2" fill="${INK.raised}" stroke="${INK.coral}" stroke-width="2" opacity="0.35" transform="rotate(${turn / 3} ${x + 7} ${y + 10})"/>`).join('')
+
+  return { width: WIDTH, height: H, source: svg(WIDTH, H, [ground('dl', INK.coral), shards, right(`${n} ${n === 1 ? 'file' : 'files'} deleted`, names, INK.text)]) }
+}
+
+/** A lightning flash when a command fails. */
+export const crashSvg = (code: number | null, isMoving: boolean): Picture => {
+  const flash = isMoving ? `<rect width="${WIDTH}" height="${H}" fill="${INK.gold}" opacity="0">${once('opacity', '0.55;0', 0.5, 0.15)}</rect>` : ''
+  const bolt = `<path d="M60 8 44 38h11l-5 26 20-32H58z" fill="${INK.gold}"${isMoving ? ' opacity="0"' : ''}>${isMoving ? `<animate attributeName="opacity" values="0;1;0.3;1" keyTimes="0;0.15;0.35;1" dur="0.9s" begin="0.1s" fill="freeze"/>` : ''}</path>`
+
+  return { width: WIDTH, height: H, source: svg(WIDTH, H, [ground('cs', INK.coral), flash, bolt, right('Command failed', code === null ? 'It stopped with an error' : `Exit code ${code}`, INK.coral)]) }
+}
+
+export type Day = { tasks: number; files: number; passed: number; streak: number }
+export const GOODBYE_HEIGHT = 190
+
+/** The card for /goodbye: the creature waving and today's totals. */
+export const goodbyeSvg = (pet: string, name: string, day: Day, width: number, isMoving: boolean): Picture => {
+  const placed = pet.replace('width="66" height="52"', 'x="0" y="0" width="88" height="69" overflow="visible"')
+  const wave = isMoving ? '<animateTransform attributeName="transform" type="rotate" values="0 44 64;10 44 64;-8 44 64;10 44 64;0 44 64" dur="1.4s" begin="0.2s" repeatCount="2"/>' : ''
+  const cells = [
+    { n: day.tasks, label: day.tasks === 1 ? 'task today' : 'tasks today', color: INK.teal },
+    { n: day.files, label: day.files === 1 ? 'file' : 'files', color: INK.violet },
+    { n: day.passed, label: day.passed === 1 ? 'test run passed' : 'test runs passed', color: INK.blue },
+    { n: day.streak, label: 'day streak', color: INK.gold },
+  ]
+  const column = (width - 32) / cells.length
+  const figures = cells.map((c, i) => text(16 + column * i + column / 2, 150, 28, c.color, String(c.n), 'text-anchor="middle" font-weight="800"') + text(16 + column * i + column / 2, 170, 11, INK.sub, c.label, 'text-anchor="middle"')).join('')
+  const said = day.tasks === 0 ? 'See you next time' : day.tasks >= 5 ? 'Big day. Rest well' : 'Good work today'
+
+  return {
+    width,
+    height: GOODBYE_HEIGHT,
+    source: svg(width, GOODBYE_HEIGHT, [
+      `<defs><clipPath id="gbc"><rect width="${width}" height="${GOODBYE_HEIGHT}" rx="16"/></clipPath><radialGradient id="gbg"><stop offset="0" stop-color="${INK.violet}" stop-opacity="0.45"/><stop offset="1" stop-color="${INK.violet}" stop-opacity="0"/></radialGradient></defs>`,
+      `<g clip-path="url(#gbc)"><rect width="${width}" height="${GOODBYE_HEIGHT}" fill="${INK.ground}"/><circle cx="${width - 60}" cy="0" r="170" fill="url(#gbg)"/></g>`,
+      `<rect x="1" y="1" width="${width - 2}" height="${GOODBYE_HEIGHT - 2}" rx="15" fill="none" stroke="${INK.violet}" stroke-width="2"/>`,
+      `<g transform="translate(20 22)"><g>${wave}${placed}</g></g>`,
+      text(124, 58, 26, INK.text, esc(said), 'font-weight="800"'),
+      text(124, 82, 13, INK.sub, esc(`${fit(name, 16)} says goodbye`)),
+      `<rect x="16" y="110" width="${width - 32}" height="1" fill="${INK.track}"/>`,
+      figures,
     ]),
   }
 }

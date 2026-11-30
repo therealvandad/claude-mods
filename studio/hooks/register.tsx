@@ -56,7 +56,7 @@ import { advance, challengeOf, DAILY, isCommitCommand, isDocsPath, NO_QUESTS, pr
 import type { Quests } from './quests'
 import { addFinish, addTurn, langOf, toolName, addTyped, busiestHour, dateOf, emptyStats, favouriteDay, hourName, inYear, moveOnShelf, shelfOf, SLIDES, statsOf, statsSvg, thousands, WEEKDAYS, wordsIn, yearSvg } from './stats'
 import type { ShelfMove, Stats } from './stats'
-import { commitMessage, commitSvg, FRESH_MS, isPushCommand, levelUpSvg, passedCount, pushSvg, pushTarget, squashSvg, testsSvg } from './moments'
+import { commitMessage, commitSvg, crashSvg, createdSvg, deletedBy, deletedSvg, exitCodeOf, FRESH_MS, goodbyeSvg, isPushCommand, levelUpSvg, passedCount, pushSvg, pushTarget, squashSvg, stepSvg, testsSvg } from './moments'
 import type { Moment } from './moments'
 import type { Hat } from './hats'
 import type { Building, Card, Chart, Compared, Drawing, Mood, Todo, Touched } from './pure'
@@ -121,7 +121,7 @@ const progress = atom({ plugin: 'studio', key: 'progress' } as const, IDLE as Pr
 const creature = atom({ plugin: 'studio', key: 'creature' } as const, 'pip' as Creature)
 const friend = atom({ plugin: 'studio', key: 'friend' } as const, { name: DEFAULT_NAME, hat: 'none' as Hat, tasks: 0, isPetted: false }, { shape: 'friend-1' })
 const pinned = atom({ plugin: 'studio', key: 'pinned' } as const, false)
-const tally = atom({ plugin: 'studio', key: 'tally' } as const, { tasks: 0, today: 0, saved: NOTHING_YET as Saved, quests: NO_QUESTS as Quests }, { shape: 'tally-3' })
+const tally = atom({ plugin: 'studio', key: 'tally' } as const, { tasks: 0, today: 0, saved: NOTHING_YET as Saved, quests: NO_QUESTS as Quests }, { shape: 'tally-4' })
 const trophy = atom({ plugin: 'studio', key: 'trophy' } as const, false)
 const trophyTab = atom({ plugin: 'studio', key: 'trophyTab' } as const, 'profile' as 'profile' | 'quests' | 'records' | 'badges' | 'stats' | 'year')
 const stats = atom({ plugin: 'studio', key: 'stats' } as const, emptyStats(0) as Stats, { shape: 'stats-2' })
@@ -129,6 +129,7 @@ const shelf = atom({ plugin: 'studio', key: 'shelf' } as const, [] as string[], 
 const yearSlide = atom({ plugin: 'studio', key: 'yearSlide' } as const, 0)
 const moments = atom({ plugin: 'studio', key: 'moments' } as const, {} as Record<string, Moment>, { shape: 'moments-1' })
 const levelUp = atom({ plugin: 'studio', key: 'levelUp' } as const, { level: 0, title: '', at: 0 }, { shape: 'levelup-1' })
+const goodbye = atom({ plugin: 'studio', key: 'goodbye' } as const, false)
 const ranks = atom({ plugin: 'studio', key: 'ranks' } as const, [] as string[], { shape: 'ranks-1' })
 const TROPHY_TABS = [
   ['profile', 'Profile'],
@@ -396,6 +397,22 @@ const renameRank = async (d: Dollar, rest: string): Promise<string> => {
   await d.store.set('ranks', next)
 
   return name === '' ? `Rank ${at + 1} is ${RANKS[at]!.name} again.` : `Rank ${at + 1} is now ${name}.`
+}
+
+const addMoment = async (d: Dollar, id: string, found: Moment) => {
+  await update(d, moments, m => Object.fromEntries([...Object.entries(m), [id, found] as const].slice(-30)))
+}
+
+/** The /goodbye card: the creature waving and today's totals. */
+const byeCard = async (d: Dollar, width: number, isMoving: boolean, Svg: ElementTable<'desktop'>['Svg']) => {
+  const { tasks, saved, quests } = await read(d, tally)
+  const today = dayNumber(await d.clock.now())
+  const day = rolled(quests, today)
+  const pal = await read(d, friend)
+  const totals = { tasks: day.dayTasks, files: day.dayFiles, passed: day.dayPassed, streak: runNow(saved, today) }
+  const card = goodbyeSvg(petSvg('happy', isMoving, await read(d, creature), pal.hat, false), pal.name, totals, width, isMoving)
+
+  return <Svg source={card.source} alt={`Goodbye from ${pal.name}: ${totals.tasks} tasks today, ${totals.files} files, ${totals.passed} test runs passed, ${totals.streak} day streak. ${tasks} tasks in all.`} width={card.width} height={card.height} isInteractive={isMoving} />
 }
 
 const openTrophies = async (d: Dollar) => {
@@ -712,6 +729,7 @@ export const register: Register = on => {
       ['go', 'Launcher: every tool in one searchable panel'],
       ['whatsnew', "What's new, from your commits: /whatsnew [folder] [7d | 30]"],
       ['creature', 'Your creature: /creature [cat | fox | axolotl | robot | dragon | pip | pet | name <new name>]'],
+      ['goodbye', "A goodbye card with today's totals"],
       ['trophies', 'Profile, quests, records, badges, stats and your year: /trophies rank to rename ranks'],
     ] as const) {
       await $.command.register({ name, description }).catch(() => undefined)
@@ -781,6 +799,7 @@ export const register: Register = on => {
       sleepTimer?.cancel()
       sleepTimer = undefined
       await update($, trophy, () => false)
+      await update($, goodbye, () => false)
       await setMood($, 'watching')
       await startProgress($).catch(() => undefined)
     }
@@ -859,6 +878,10 @@ export const register: Register = on => {
     if (path !== '' && !isFailed) {
       turnLangFiles.set(path, langOf(path))
       turnCreated += isNewFile ? 1 : 0
+
+      if (isNewFile && e.agentId === undefined && e.tool_use_id !== undefined && (await isOn($, 'moments'))) {
+        await addMoment($, e.tool_use_id, { kind: 'created', at: await $.clock.now(), note: baseName(path), n: 0 })
+      }
     }
 
     if (e.tool === 'Bash' || e.tool === 'PowerShell') {
@@ -868,10 +891,13 @@ export const register: Register = on => {
         await update($, runs, list => keepUnique(list, [keptCommand(command)]))
       }
 
-      if (!isFailed && e.agentId === undefined && e.tool_use_id !== undefined && (await isOn($, 'moments'))) {
+      if (ran.deny === undefined && e.agentId === undefined && e.tool_use_id !== undefined && (await isOn($, 'moments'))) {
         const output = `${ran.text ?? ''}\n${typeof ran.result === 'string' ? ran.result : JSON.stringify(ran.result ?? '')}`
         const at = await $.clock.now()
-        const found: Moment | null = isTestCommand(command)
+        const gone = deletedBy(command)
+        const found: Moment | null = isFailed
+          ? { kind: 'crash', at, note: '', n: exitCodeOf(output) ?? 0 }
+          : isTestCommand(command)
           ? turnSawFailure
             ? { kind: 'squash', at, note: '', n: 0 }
             : { kind: 'tests', at, note: '', n: passedCount(output) ?? 0 }
@@ -879,11 +905,12 @@ export const register: Register = on => {
             ? { kind: 'push', at, note: pushTarget(command), n: 0 }
             : isCommitCommand(command)
               ? { kind: 'commit', at, note: commitMessage(command), n: 0 }
-              : null
+              : gone.length > 0
+                ? { kind: 'deleted', at, note: gone.slice(0, 4).join(', ') + (gone.length > 4 ? ', …' : ''), n: gone.length }
+                : null
 
         if (found !== null) {
-          const id = e.tool_use_id
-          await update($, moments, m => Object.fromEntries([...Object.entries(m), [id, found] as const].slice(-30)))
+          await addMoment($, e.tool_use_id, found)
         }
       }
 
@@ -936,6 +963,13 @@ export const register: Register = on => {
 
       if (isPlanTool(e.tool) && e.agentId === undefined) {
         await update($, cards, () => moved)
+        const finished = moved.filter(c => c.status === 'completed' && had.find(h => h.label === c.label)?.status !== 'completed')
+
+        // wrap_up closes every step at once; that is the end of the task, not a step done
+        if (finished.length > 0 && e.tool !== 'mcp__ccd_turn__wrap_up' && e.tool_use_id !== undefined && (await isOn($, 'moments'))) {
+          const done = moved.filter(c => c.status === 'completed').length
+          await addMoment($, e.tool_use_id, { kind: 'step', at: await $.clock.now(), note: finished[finished.length - 1]!.label, n: done * 100 + moved.length })
+        }
 
         // wrap_up alone is not a plan made in this turn
         if (e.tool !== 'mcp__ccd_turn__wrap_up') {
@@ -1033,10 +1067,18 @@ export const register: Register = on => {
     }
     const { Box, Svg } = $.ui.resolve(e) as ElementTable<'desktop'>
     const isMoving = (await isOn($, 'banners')) && (await $.clock.now()) - found.at < FRESH_MS
-    const picture =
-      found.kind === 'commit' ? commitSvg(found.note, isMoving) : found.kind === 'push' ? pushSvg(found.note, isMoving) : found.kind === 'squash' ? squashSvg(isMoving) : testsSvg(found.n === 0 ? null : found.n, isMoving)
-    const said =
-      found.kind === 'commit' ? `Committed${found.note === '' ? '' : `: ${found.note}`}` : found.kind === 'push' ? `Pushed${found.note === '' ? '' : ` to ${found.note}`}` : found.kind === 'squash' ? 'Bug squashed: the failing tests now pass' : `Tests passed${found.n === 0 ? '' : `: ${found.n}`}`
+    const shown = {
+      commit: () => ({ picture: commitSvg(found.note, isMoving), said: `Committed${found.note === '' ? '' : `: ${found.note}`}` }),
+      push: () => ({ picture: pushSvg(found.note, isMoving), said: `Pushed${found.note === '' ? '' : ` to ${found.note}`}` }),
+      squash: () => ({ picture: squashSvg(isMoving), said: 'Bug squashed: the failing tests now pass' }),
+      tests: () => ({ picture: testsSvg(found.n === 0 ? null : found.n, isMoving), said: `Tests passed${found.n === 0 ? '' : `: ${found.n}`}` }),
+      // a step's count is kept as done times a hundred plus the total
+      step: () => ({ picture: stepSvg(found.note, Math.floor(found.n / 100), found.n % 100, isMoving), said: `Step done: ${found.note}` }),
+      created: () => ({ picture: createdSvg(found.note, isMoving), said: `New file: ${found.note}` }),
+      deleted: () => ({ picture: deletedSvg(found.note, found.n, isMoving), said: `Deleted: ${found.note}` }),
+      crash: () => ({ picture: crashSvg(found.n === 0 ? null : found.n, isMoving), said: `Command failed${found.n === 0 ? '' : `, exit code ${found.n}`}` }),
+    }[found.kind]()
+    const { picture, said } = shown
 
     return (
       <Box flexDirection="column">
@@ -1058,10 +1100,11 @@ export const register: Register = on => {
     const isRunning = run.state !== 'idle' && (await isOn($, 'progress'))
 
     const isHundred = (await read($, trophy)) && (await isOn($, 'badges'))
+    const isBye = await read($, goodbye)
     const reached = await read($, levelUp)
     const isLevel = reached.level > 0 && !isHundred && (await isOn($, 'badges'))
 
-    if (!hasPet && timer.phase === 'off' && !isRunning && !isHundred && !isLevel) {
+    if (!hasPet && timer.phase === 'off' && !isRunning && !isHundred && !isLevel && !isBye) {
       return next(e)
     }
     const { Box, Text, Svg, Button } = $.ui.resolve(e)
@@ -1104,6 +1147,14 @@ export const register: Register = on => {
             </Box>
           </Box>
         )}
+        {isBye && (
+          <Box key="goodbye" flexDirection="column" gap="sm">
+            {await byeCard($, width, isMoving, Svg)}
+            <Box>
+              <Button key="goodbye-close" label="Close" onPress={() => update($, goodbye, () => false)} />
+            </Box>
+          </Box>
+        )}
         {isLevel && (
           <Box key="level-up">
             <Svg source={levelUpSvg(reached.level, reached.title, width, isMoving).source} alt={`Level up: level ${reached.level}, ${reached.title}`} width={width} height={levelUpSvg(reached.level, reached.title, width, isMoving).height} isInteractive={isMoving} />
@@ -1135,6 +1186,14 @@ export const register: Register = on => {
         </Box>
       </Box>
     )
+  })
+
+  on('command.run', { command: 'goodbye' }, async $ => {
+    await loadTally($)
+    await update($, goodbye, () => true)
+    const day = rolled((await read($, tally)).quests, dayNumber(await $.clock.now()))
+
+    return { text: day.dayTasks === 0 ? 'See you next time.' : `${day.dayTasks} ${day.dayTasks === 1 ? 'task' : 'tasks'} today. See you tomorrow.` }
   })
 
   on('command.run', { command: 'trophies' }, async ($, e) => {

@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { commitMessage, commitSvg, isPushCommand, levelUpSvg, passedCount, pushSvg, pushTarget, squashSvg, testsSvg } from './moments'
+import { crashSvg, createdSvg, deletedBy, deletedSvg, exitCodeOf, goodbyeSvg, stepSvg, commitMessage, commitSvg, isPushCommand, levelUpSvg, passedCount, pushSvg, pushTarget, squashSvg, testsSvg } from './moments'
 
 const START = { cwd: '/work/demo', surface: 'desktop', isInteractive: true } as const
 const BAND = { plugin: 'studio', component: 'AbovePrompt', surface: 'desktop', props: { hasSurvey: false, isWorking: false, maxRows: 40, bodyColumns: 80 } } as any
@@ -22,7 +22,7 @@ const world = (on: (...args: any[]) => unknown, init: Record<string, unknown> = 
   on('fs.read', () => {
     throw new Error('missing')
   })
-  on('fs.exists', () => ({ value: true }))
+  on('fs.exists', (_: unknown, e: { path: string }) => ({ value: !e.path.includes('new') }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('ui.toast', () => ({ value: undefined }))
   on('turn.start', (_: unknown, e: { turnId: string }) => ({ turnId: e.turnId }))
@@ -134,5 +134,74 @@ test('a new level shows its card above the message box for eight seconds', async
   expect(await picture(ui)).toContain('Level 2')
   await clock.advance(8_500)
   expect(await ui.find({ key: 'level-up' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('deletes and exit codes are read from the words', () => {
+  expect(deletedBy('rm -rf build/ old.md && git rm --cached .env')).toEqual(['build', 'old.md', '.env'])
+  expect(deletedBy('rm *.log')).toEqual([])
+  expect(deletedBy('git log --rm x')).toEqual([])
+  expect(exitCodeOf('Exit code 1\nboom')).toBe(1)
+  expect(exitCodeOf('process exited with code 127')).toBe(127)
+  expect(exitCodeOf('boom')).toBeNull()
+  for (const p of [stepSvg('Change <it>', 2, 4, true), createdSvg('a.ts', true), deletedSvg('a, b', 2, true), crashSvg(1, true)]) {
+    expect(p.source).toContain('fill="freeze"')
+  }
+  for (const p of [stepSvg('x', 1, 1, false), createdSvg('a.ts', false), deletedSvg('a', 1, false), crashSvg(null, false)]) {
+    expect(p.source).not.toContain('<animate')
+  }
+  expect(stepSvg('Change <it>', 2, 4, false).source).toContain('Change &lt;it&gt;')
+  const card = goodbyeSvg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 66 52" width="66" height="52"></svg>', 'Pip', { tasks: 7, files: 23, passed: 4, streak: 5 }, 520, true)
+  expect(card.source).toContain('Big day. Rest well')
+  expect(card.source).toContain('test runs passed')
+})
+
+test('a step done, a new file, a delete and a crash each get theirs', async ($, on) => {
+  mock.clock(on, { now: 1000 })
+  const w = world(on)
+  await $.session.start(START)
+  await $.turn.start({ text: 'go', turnId: 't' })
+  await $.tool.call({ tool: 'TodoWrite', tool_use_id: 'p1', todos: [{ content: 'Read', status: 'in_progress' }, { content: 'Change', status: 'pending' }] } as any)
+  await $.tool.call({ tool: 'TodoWrite', tool_use_id: 'p2', todos: [{ content: 'Read', status: 'completed' }, { content: 'Change', status: 'in_progress' }] } as any)
+  await $.tool.call({ tool: 'Write', tool_use_id: 'n1', file_path: '/work/demo/new.ts', content: 'x' } as any)
+  await $.tool.call({ tool: 'Write', tool_use_id: 'n2', file_path: '/work/demo/old.ts', content: 'x' } as any)
+  await bash($, 'd1', 'rm old-notes.md cache.json')
+  w.fail = true
+  await bash($, 'f1', 'npm run build')
+  await $.tool.call({ tool: 'Bash', tool_use_id: 'f2', command: 'npm run build', agentId: 'helper' } as any)
+  w.fail = false
+
+  const seen = async (id: string) => {
+    const ui = await $.ui.mount(row(id))
+    const out = await picture(ui)
+    await ui.unmount()
+
+    return out
+  }
+  expect(await seen('p1')).toBe('')
+  expect(await seen('p2')).toContain('Step 1 of 2 done')
+  expect(await seen('n1')).toContain('New file')
+  expect(await seen('n2')).toBe('')
+  expect(await seen('d1')).toContain('2 files deleted')
+  expect(await seen('f1')).toContain('Command failed')
+  expect(await seen('f2')).toBe('')
+})
+
+test('/goodbye shows today\'s totals until closed or the next task starts', async ($, on) => {
+  mock.clock(on, { now: 1000 })
+  world(on)
+  await $.session.start(START)
+  await $.turn.start({ text: 'go', turnId: 't' })
+  await $.tool.call({ tool: 'Write', tool_use_id: 'n1', file_path: '/work/demo/new.ts', content: 'x' } as any)
+  await $.turn.complete({ answer: 'ok', durationMs: 5, isAborted: false, turnId: 't', reason: 'answer' } as any)
+  expect(String(((await $.command.run({ command: 'goodbye', args: '' } as any)) as any).text)).toBe('1 task today. See you tomorrow.')
+  const ui = await $.ui.mount(BAND)
+  expect(await ui.find({ key: 'goodbye' })).toBeDefined()
+  expect(await picture(ui)).toContain('Good work today')
+  await ui.press({ key: 'goodbye-close' })
+  expect(await ui.find({ key: 'goodbye' })).toBeUndefined()
+  await $.command.run({ command: 'goodbye', args: '' } as any)
+  await $.turn.start({ text: 'more', turnId: 't2' })
+  expect(await ui.find({ key: 'goodbye' })).toBeUndefined()
   await ui.unmount()
 })
