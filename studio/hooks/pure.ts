@@ -29,6 +29,7 @@ export const FEATURES: readonly Feature[] = [
   { id: 'progress', label: 'Progress strip above the message box (hover for the card)' },
   { id: 'fireworks', label: 'Fireworks on the finish card of big tasks' },
   { id: 'badges', label: 'Badges, levels, streaks and quests' },
+  { id: 'moments', label: 'Moments under tool rows: commit stamp, push plane, bug squash, +1s' },
 ]
 
 export const DEFAULT_OFF: readonly string[] = ['summary', 'breaks']

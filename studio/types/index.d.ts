@@ -67,6 +67,8 @@ declare module 'claude-code' {
       ranks: Shaped<string[]>
       shelf: Shaped<string[]>
       yearSlide: number
+      moments: Shaped<Record<string, { kind: 'commit' | 'push' | 'squash' | 'tests'; at: number; note: string; n: number }>>
+      levelUp: Shaped<{ level: number; title: string; at: number }>
       under: Shaped<{ tail: string; short: string; trail: string }[]>
     }
   }

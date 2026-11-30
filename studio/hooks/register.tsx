@@ -56,6 +56,8 @@ import { advance, challengeOf, DAILY, isCommitCommand, isDocsPath, NO_QUESTS, pr
 import type { Quests } from './quests'
 import { addFinish, addTurn, langOf, toolName, addTyped, busiestHour, dateOf, emptyStats, favouriteDay, hourName, inYear, moveOnShelf, shelfOf, SLIDES, statsOf, statsSvg, thousands, WEEKDAYS, wordsIn, yearSvg } from './stats'
 import type { ShelfMove, Stats } from './stats'
+import { commitMessage, commitSvg, FRESH_MS, isPushCommand, levelUpSvg, passedCount, pushSvg, pushTarget, squashSvg, testsSvg } from './moments'
+import type { Moment } from './moments'
 import type { Hat } from './hats'
 import type { Building, Card, Chart, Compared, Drawing, Mood, Todo, Touched } from './pure'
 
@@ -125,6 +127,8 @@ const trophyTab = atom({ plugin: 'studio', key: 'trophyTab' } as const, 'profile
 const stats = atom({ plugin: 'studio', key: 'stats' } as const, emptyStats(0) as Stats, { shape: 'stats-2' })
 const shelf = atom({ plugin: 'studio', key: 'shelf' } as const, [] as string[], { shape: 'shelf-1' })
 const yearSlide = atom({ plugin: 'studio', key: 'yearSlide' } as const, 0)
+const moments = atom({ plugin: 'studio', key: 'moments' } as const, {} as Record<string, Moment>, { shape: 'moments-1' })
+const levelUp = atom({ plugin: 'studio', key: 'levelUp' } as const, { level: 0, title: '', at: 0 }, { shape: 'levelup-1' })
 const ranks = atom({ plugin: 'studio', key: 'ranks' } as const, [] as string[], { shape: 'ranks-1' })
 const TROPHY_TABS = [
   ['profile', 'Profile'],
@@ -159,6 +163,7 @@ let breakTimer: { cancel: () => unknown } | undefined
 let tickTimer: { cancel: () => unknown } | undefined
 let lingerTimer: { cancel: () => unknown } | undefined
 let petTimer: { cancel: () => unknown } | undefined
+let levelTimer: { cancel: () => unknown } | undefined
 let sleepTimer: { cancel: () => unknown } | undefined
 
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
@@ -348,6 +353,16 @@ const scoreTask = async (d: Dollar, tasks: number) => {
   if (isHundred) {
     await update(d, trophy, () => true)
   }
+  const was = levelOf(xpOf(tasks - 1, before))
+  const level = levelOf(xpOf(tasks, saved))
+
+  if (level > was && isShown) {
+    const title = titleOf(level, ranksOf(await d.store.get('ranks').catch(() => undefined)))
+    const at = await d.clock.now()
+    await update(d, levelUp, () => ({ level, title, at }))
+    levelTimer?.cancel()
+    levelTimer = d.clock.after(8000, () => void update(d, levelUp, () => ({ level: 0, title: '', at: 0 })).catch(() => undefined))
+  }
   const said = [quest.said, gained({ tasks: tasks - 1, saved: before }, { tasks, saved }) ?? ''].filter(Boolean).join(' ')
 
   if (isShown && said !== '') {
@@ -525,7 +540,7 @@ const registerTodos = async (d: Dollar) => {
 const applyPreset = async (d: Dollar, name: string) => {
   const next =
     name === 'calm'
-      ? [...new Set([...(await read(d, off)), 'pet', 'trail', 'briefing', 'summary', 'city', 'breaks', 'garden', 'banners', 'progress', 'walk', 'badges'])]
+      ? [...new Set([...(await read(d, off)), 'pet', 'trail', 'briefing', 'summary', 'city', 'breaks', 'garden', 'banners', 'progress', 'walk', 'badges', 'moments'])]
       : name === 'careful'
         ? [...DEFAULT_OFF]
         : name === 'everything'
@@ -853,6 +868,25 @@ export const register: Register = on => {
         await update($, runs, list => keepUnique(list, [keptCommand(command)]))
       }
 
+      if (!isFailed && e.agentId === undefined && e.tool_use_id !== undefined && (await isOn($, 'moments'))) {
+        const output = `${ran.text ?? ''}\n${typeof ran.result === 'string' ? ran.result : JSON.stringify(ran.result ?? '')}`
+        const at = await $.clock.now()
+        const found: Moment | null = isTestCommand(command)
+          ? turnSawFailure
+            ? { kind: 'squash', at, note: '', n: 0 }
+            : { kind: 'tests', at, note: '', n: passedCount(output) ?? 0 }
+          : isPushCommand(command)
+            ? { kind: 'push', at, note: pushTarget(command), n: 0 }
+            : isCommitCommand(command)
+              ? { kind: 'commit', at, note: commitMessage(command), n: 0 }
+              : null
+
+        if (found !== null) {
+          const id = e.tool_use_id
+          await update($, moments, m => Object.fromEntries([...Object.entries(m), [id, found] as const].slice(-30)))
+        }
+      }
+
       if (ran.deny === undefined) {
         turnTouched = touchedBy(turnTouched, command)
         turnCommitted = turnCommitted || (!isFailed && isCommitCommand(command))
@@ -991,6 +1025,29 @@ export const register: Register = on => {
     )
   })
 
+  on('ui.render', { component: 'ToolUse' }, async ($, e, next) => {
+    const found = e.props.isRunning ? undefined : (await read($, moments))[e.props.tool_use_id]
+
+    if (found === undefined || e.surface !== 'desktop' || !(await isOn($, 'moments'))) {
+      return next(e)
+    }
+    const { Box, Svg } = $.ui.resolve(e) as ElementTable<'desktop'>
+    const isMoving = (await isOn($, 'banners')) && (await $.clock.now()) - found.at < FRESH_MS
+    const picture =
+      found.kind === 'commit' ? commitSvg(found.note, isMoving) : found.kind === 'push' ? pushSvg(found.note, isMoving) : found.kind === 'squash' ? squashSvg(isMoving) : testsSvg(found.n === 0 ? null : found.n, isMoving)
+    const said =
+      found.kind === 'commit' ? `Committed${found.note === '' ? '' : `: ${found.note}`}` : found.kind === 'push' ? `Pushed${found.note === '' ? '' : ` to ${found.note}`}` : found.kind === 'squash' ? 'Bug squashed: the failing tests now pass' : `Tests passed${found.n === 0 ? '' : `: ${found.n}`}`
+
+    return (
+      <Box flexDirection="column">
+        {await next(e)}
+        <Box key={`moment-${e.props.tool_use_id}`}>
+          <Svg source={picture.source} alt={said} width={picture.width} height={picture.height} isInteractive={isMoving} />
+        </Box>
+      </Box>
+    )
+  })
+
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey || e.surface !== 'desktop') {
       return next(e)
@@ -1001,8 +1058,10 @@ export const register: Register = on => {
     const isRunning = run.state !== 'idle' && (await isOn($, 'progress'))
 
     const isHundred = (await read($, trophy)) && (await isOn($, 'badges'))
+    const reached = await read($, levelUp)
+    const isLevel = reached.level > 0 && !isHundred && (await isOn($, 'badges'))
 
-    if (!hasPet && timer.phase === 'off' && !isRunning && !isHundred) {
+    if (!hasPet && timer.phase === 'off' && !isRunning && !isHundred && !isLevel) {
       return next(e)
     }
     const { Box, Text, Svg, Button } = $.ui.resolve(e)
@@ -1043,6 +1102,11 @@ export const register: Register = on => {
             <Box>
               <Button key="century-close" label="Close the card" onPress={() => update($, trophy, () => false)} />
             </Box>
+          </Box>
+        )}
+        {isLevel && (
+          <Box key="level-up">
+            <Svg source={levelUpSvg(reached.level, reached.title, width, isMoving).source} alt={`Level up: level ${reached.level}, ${reached.title}`} width={width} height={levelUpSvg(reached.level, reached.title, width, isMoving).height} isInteractive={isMoving} />
           </Box>
         )}
         {isRunning && (
