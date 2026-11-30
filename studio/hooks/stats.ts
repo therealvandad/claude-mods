@@ -18,12 +18,27 @@ export type Stats = {
   bestRun: number
   bestFrom: number
   bestTo: number
+  /** tool calls this month, by tool, and the month they belong to (1 to 12) */
+  month: number
+  tools: Record<string, number>
+  /** files edited this year, by language */
+  langs: Record<string, number>
+  /** files that did not exist before Claude wrote them */
+  created: number
 }
 
-export const emptyStats = (year: number): Stats => ({ year, tasks: 0, hours: Array(24).fill(0), weekdays: Array(7).fill(0), wordsYou: 0, wordsClaude: 0, bestRun: 0, bestFrom: 0, bestTo: 0 })
+export const emptyStats = (year: number): Stats => ({ year, tasks: 0, hours: Array(24).fill(0), weekdays: Array(7).fill(0), wordsYou: 0, wordsClaude: 0, bestRun: 0, bestFrom: 0, bestTo: 0, month: 0, tools: {}, langs: {}, created: 0 })
 
 const count = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) && x > 0 ? Math.floor(x) : 0)
 const counts = (x: unknown, n: number) => Array.from({ length: n }, (_, i) => count(Array.isArray(x) ? x[i] : 0))
+// a short name to count by: letters, digits and a few marks, at most 40 kept
+const tallyOf = (x: unknown): Record<string, number> =>
+  Object.fromEntries(
+    (typeof x === 'object' && x !== null && !Array.isArray(x) ? Object.entries(x) : [])
+      .filter(([k, v]) => /^[\w#+. -]{1,40}$/.test(k) && count(v) > 0)
+      .slice(0, 40)
+      .map(([k, v]) => [k, count(v)]),
+  )
 
 export const statsOf = (v: unknown): Stats => {
   const raw = (typeof v === 'object' && v !== null ? v : {}) as Record<string, unknown>
@@ -38,11 +53,77 @@ export const statsOf = (v: unknown): Stats => {
     bestRun: count(raw.bestRun),
     bestFrom: count(raw.bestFrom),
     bestTo: count(raw.bestTo),
+    month: count(raw.month),
+    tools: tallyOf(raw.tools),
+    langs: tallyOf(raw.langs),
+    created: count(raw.created),
   }
 }
 
 /** The same counts as they stand in a given year: a new year starts from nothing. */
 export const inYear = (s: Stats, year: number): Stats => (s.year === year ? s : emptyStats(year))
+
+/** A tool's plain name: an MCP tool by its own last part. */
+export const toolName = (tool: string): string => {
+  const plain = tool.startsWith('mcp__') ? tool.split('__').slice(2).join('_') || tool : tool
+
+  return plain.replace(/[^\w#+. -]/g, '').slice(0, 40) || 'tool'
+}
+
+const LANGS: Record<string, string> = {
+  ts: 'TypeScript', tsx: 'TypeScript', mts: 'TypeScript', cts: 'TypeScript',
+  js: 'JavaScript', jsx: 'JavaScript', mjs: 'JavaScript', cjs: 'JavaScript',
+  py: 'Python', md: 'Markdown', mdx: 'Markdown', css: 'CSS', scss: 'CSS', sass: 'CSS', less: 'CSS',
+  html: 'HTML', htm: 'HTML', json: 'JSON', swift: 'Swift', go: 'Go', rs: 'Rust', java: 'Java', kt: 'Kotlin',
+  rb: 'Ruby', php: 'PHP', c: 'C', h: 'C', cpp: 'C++', cc: 'C++', hpp: 'C++', cs: 'C#', sh: 'Shell', zsh: 'Shell', bash: 'Shell',
+  yml: 'YAML', yaml: 'YAML', sql: 'SQL', toml: 'TOML', vue: 'Vue', svelte: 'Svelte', dart: 'Dart', lua: 'Lua', r: 'R', ipynb: 'Python',
+}
+
+/** The language of a file, from how its name ends; 'Other' when it is not one listed. */
+export const langOf = (path: string): string => {
+  const name = path.split('/').pop() ?? ''
+  const ext = name.includes('.') ? (name.split('.').pop() ?? '').toLowerCase() : ''
+
+  return LANGS[ext] ?? 'Other'
+}
+
+export type TurnCounts = { year: number; month: number; tools: Record<string, number>; langs: Record<string, number>; created: number }
+
+const merged = (a: Record<string, number>, b: Record<string, number>): Record<string, number> => {
+  const out = { ...a }
+
+  for (const [k, v] of Object.entries(b)) {
+    out[k] = (out[k] ?? 0) + v
+  }
+
+  return tallyOf(Object.fromEntries(Object.entries(out).sort((x, y) => y[1] - x[1])))
+}
+
+/** A turn's tool calls, languages edited and files created, added in; a new month starts its tool counts over. */
+export const addTurn = (before: Stats, t: TurnCounts): Stats => {
+  const s = inYear(before, t.year)
+  const tools = s.month === t.month ? s.tools : {}
+
+  return { ...s, month: t.month, tools: merged(tools, t.tools), langs: merged(s.langs, t.langs), created: s.created + t.created }
+}
+
+export const favouriteTool = (s: Stats, month: number): { name: string; n: number } | null => {
+  if (s.month !== month) {
+    return null
+  }
+  const top = Object.entries(s.tools).sort((a, b) => b[1] - a[1])[0]
+
+  return top === undefined ? null : { name: top[0], n: top[1] }
+}
+
+/** The languages largest first, the fifth and after joined as Other. */
+export const langShares = (s: Stats): { name: string; n: number }[] => {
+  const all = Object.entries(s.langs).sort((a, b) => b[1] - a[1]).map(([name, n]) => ({ name, n }))
+  const named = all.filter(x => x.name !== 'Other')
+  const rest = [...named.slice(4), ...all.filter(x => x.name === 'Other')].reduce((sum, x) => sum + x.n, 0)
+
+  return [...named.slice(0, 4), ...(rest > 0 ? [{ name: 'Other', n: rest }] : [])]
+}
 
 export const wordsIn = (said: string): number => said.split(/\s+/).filter(w => /[\p{L}\p{N}]/u.test(w)).length
 
@@ -162,11 +243,12 @@ const rise = (isMoving: boolean, delay: number, inner: string) => {
 }
 
 /** Busiest hours and the words written, this year. */
-export const statsSvg = (s: Stats, isMoving: boolean): Picture => {
+export const statsSvg = (s: Stats, isMoving: boolean, month = s.month): Picture => {
   const width = PANEL_WIDTH
-  const height = 344
+  const height = 572
   const inner = width - PAD * 2
   const top = busiestHour(s)
+  const tool = favouriteTool(s, month)
   const most = Math.max(1, ...s.hours)
   const chartTop = CONTENT_TOP + 34
   const floor = chartTop + 84
@@ -205,12 +287,62 @@ export const statsSvg = (s: Stats, isMoving: boolean): Picture => {
       text(PAD + 12, CONTENT_TOP + 22, 12, INK.sub, top === null ? 'Busiest hour: no tasks yet' : `Busiest hour: ${hourName(top)}`),
       bars,
       ticks,
-      card(PAD, wordsTop - 6, inner, height - PAD - wordsTop + 6),
+      card(PAD, wordsTop - 6, inner, 104),
       words(wordsTop, 'Words you wrote', s.wordsYou, INK.pink),
       words(wordsTop + 52, 'Words Claude wrote', s.wordsClaude, INK.blue),
+      languages(s, wordsTop + 106, inner, isMoving),
+      small(PAD, wordsTop + 250, (inner - 8) / 2, 'Favourite tool this month', tool === null ? '–' : tool.name, tool === null ? 'Counted from now on' : `${thousands(tool.n)} ${tool.n === 1 ? 'call' : 'calls'}`, INK.gold),
+      small(PAD + (inner + 8) / 2, wordsTop + 250, (inner - 8) / 2, 'Files created', thousands(s.created), 'this year', INK.teal),
     ]),
   }
 }
+
+const SLICE_COLORS = [INK.blue, INK.teal, INK.violet, INK.pink, INK.muted]
+
+/** The languages of edited files as a ring, with a legend beside it. */
+const languages = (s: Stats, top: number, inner: number, isMoving: boolean): string => {
+  const shares = langShares(s)
+  const total = shares.reduce((sum, x) => sum + x.n, 0)
+  const cx = PAD + 66
+  const cy = top + 66
+  const r = 42
+  const round = 2 * Math.PI * r
+  let start = 0
+  const slices = shares
+    .map((x, i) => {
+      const len = (x.n / total) * round
+      const gap = shares.length > 1 ? 2 : 0
+      const grow = isMoving ? `<animate attributeName="stroke-dasharray" values="0 ${round.toFixed(1)};${Math.max(0, len - gap).toFixed(1)} ${(round - len + gap).toFixed(1)}" dur="0.9s" fill="freeze"/>` : ''
+      const out = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${SLICE_COLORS[i] ?? INK.muted}" stroke-width="16" stroke-dasharray="${Math.max(0, len - gap).toFixed(1)} ${(round - len + gap).toFixed(1)}" stroke-dashoffset="${(-start).toFixed(1)}" transform="rotate(-90 ${cx} ${cy})">${grow}</circle>`
+      start += len
+
+      return out
+    })
+    .join('')
+  const legend = shares
+    .map((x, i) => {
+      const y = top + 26 + i * 22
+
+      return `<rect x="${PAD + 132}" y="${y - 9}" width="10" height="10" rx="3" fill="${SLICE_COLORS[i] ?? INK.muted}"/>${text(PAD + 148, y, 12, INK.sub, esc(x.name))}${text(PAD + inner - 12, y, 12, INK.text, `${Math.round((x.n / total) * 100)}%`, 'text-anchor="end" font-weight="600"')}`
+    })
+    .join('')
+
+  return [
+    card(PAD, top, inner, 132),
+    total === 0
+      ? text(PAD + inner / 2, top + 70, 13, INK.sub, 'Languages show once Claude edits files', 'text-anchor="middle"')
+      : `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${INK.track}" stroke-width="16"/>${slices}${text(cx, cy + 4, 18, INK.text, String(Object.keys(s.langs).filter(k => k !== 'Other').length), 'text-anchor="middle" font-weight="700"')}${text(cx, cy + 18, 10, INK.sub, 'languages', 'text-anchor="middle"')}${legend}`,
+  ].join('')
+}
+
+/** A small card with a label, one large value and a note. */
+const small = (x: number, y: number, width: number, label: string, value: string, note: string, color: string): string =>
+  [
+    card(x, y, width, 78),
+    text(x + 12, y + 20, 11, INK.sub, esc(label)),
+    text(x + 12, y + 48, value.length > 12 ? 16 : 22, color, esc(value.length > 16 ? `${value.slice(0, 15)}…` : value), 'font-weight="700"'),
+    text(x + 12, y + 66, 11, INK.muted, esc(note)),
+  ].join('')
 
 export const SLIDES = 5
 

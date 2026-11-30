@@ -52,9 +52,9 @@ import type { Creature } from './creatures'
 import { DEFAULT_NAME, HATS, hatOf, isUnlocked, justUnlocked, nameOf, walkSvg } from './hats'
 import { badgesOf, dayNumber, gained, levelOf, NOTHING_YET, record, runNow, savedOf, trophySvg, wallSvg, xpOf } from './badges'
 import type { Saved } from './badges'
-import { advance, challengeOf, DAILY, isCommitCommand, isDocsPath, NO_QUESTS, profileSvg, questsOf, questsSvg, recordsSvg, rolled, spanOf, titleOf } from './quests'
+import { advance, challengeOf, DAILY, isCommitCommand, isDocsPath, NO_QUESTS, profileSvg, questsOf, questsSvg, rankName, RANKS, ranksOf, recordsSvg, rolled, spanOf, titleOf } from './quests'
 import type { Quests } from './quests'
-import { addFinish, addTyped, busiestHour, dateOf, emptyStats, favouriteDay, hourName, inYear, moveOnShelf, shelfOf, SLIDES, statsOf, statsSvg, thousands, WEEKDAYS, wordsIn, yearSvg } from './stats'
+import { addFinish, addTurn, langOf, toolName, addTyped, busiestHour, dateOf, emptyStats, favouriteDay, hourName, inYear, moveOnShelf, shelfOf, SLIDES, statsOf, statsSvg, thousands, WEEKDAYS, wordsIn, yearSvg } from './stats'
 import type { ShelfMove, Stats } from './stats'
 import type { Hat } from './hats'
 import type { Building, Card, Chart, Compared, Drawing, Mood, Todo, Touched } from './pure'
@@ -119,12 +119,13 @@ const progress = atom({ plugin: 'studio', key: 'progress' } as const, IDLE as Pr
 const creature = atom({ plugin: 'studio', key: 'creature' } as const, 'pip' as Creature)
 const friend = atom({ plugin: 'studio', key: 'friend' } as const, { name: DEFAULT_NAME, hat: 'none' as Hat, tasks: 0, isPetted: false }, { shape: 'friend-1' })
 const pinned = atom({ plugin: 'studio', key: 'pinned' } as const, false)
-const tally = atom({ plugin: 'studio', key: 'tally' } as const, { tasks: 0, today: 0, saved: NOTHING_YET as Saved, quests: NO_QUESTS as Quests }, { shape: 'tally-2' })
+const tally = atom({ plugin: 'studio', key: 'tally' } as const, { tasks: 0, today: 0, saved: NOTHING_YET as Saved, quests: NO_QUESTS as Quests }, { shape: 'tally-3' })
 const trophy = atom({ plugin: 'studio', key: 'trophy' } as const, false)
 const trophyTab = atom({ plugin: 'studio', key: 'trophyTab' } as const, 'profile' as 'profile' | 'quests' | 'records' | 'badges' | 'stats' | 'year')
-const stats = atom({ plugin: 'studio', key: 'stats' } as const, emptyStats(0) as Stats, { shape: 'stats-1' })
+const stats = atom({ plugin: 'studio', key: 'stats' } as const, emptyStats(0) as Stats, { shape: 'stats-2' })
 const shelf = atom({ plugin: 'studio', key: 'shelf' } as const, [] as string[], { shape: 'shelf-1' })
 const yearSlide = atom({ plugin: 'studio', key: 'yearSlide' } as const, 0)
+const ranks = atom({ plugin: 'studio', key: 'ranks' } as const, [] as string[], { shape: 'ranks-1' })
 const TROPHY_TABS = [
   ['profile', 'Profile'],
   ['quests', 'Quests'],
@@ -144,6 +145,11 @@ let turnFiles = new Set<string>()
 let turnTests: 'passed' | 'failed' | 'none' = 'none'
 let turnSawFailure = false
 let turnWords = 0
+// tool calls by tool, files edited by language, files made new, and steps that failed, this turn
+let turnTools: Record<string, number> = {}
+let turnLangFiles = new Map<string, string>()
+let turnCreated = 0
+let turnErrors = 0
 // for the quests and records
 let turnCommitted = false
 let turnDocs = false
@@ -281,6 +287,21 @@ const loadTally = async (d: Dollar) => {
   const earned = badgesOf(typeof tasks === 'number' ? tasks : 0, saved).filter(b => b.isEarned).map(b => b.id)
   const placed = shelfOf(await d.store.get('shelf'), earned)
   await update(d, shelf, () => placed)
+  const named = ranksOf(await d.store.get('ranks'))
+  await update(d, ranks, () => named)
+}
+
+/** A turn's tool calls, languages and new files, kept even when the turn was stopped. */
+const countTurn = async (d: Dollar) => {
+  const at = new Date(await d.clock.now())
+  const langs: Record<string, number> = {}
+
+  for (const lang of turnLangFiles.values()) {
+    langs[lang] = (langs[lang] ?? 0) + 1
+  }
+  const next = addTurn(statsOf(await d.store.get('stats')), { year: at.getFullYear(), month: at.getMonth() + 1, tools: turnTools, langs, created: turnCreated })
+  await d.store.set('stats', next)
+  await update(d, stats, () => next)
 }
 
 /** When the task finished, the streak this year and the words Claude wrote. */
@@ -305,8 +326,13 @@ const scoreTask = async (d: Dollar, tasks: number) => {
   const day = dayNumber(now)
   const isPassed = turnTests === 'passed'
   let saved = record(before, { day, hour: new Date(now).getHours(), isPassed, isSlain: isPassed && turnSawFailure })
-  const quest = advance(questsOf(await d.store.get('quests')), { day, isPassed, isCommit: turnCommitted, isDocs: turnDocs, ms: turnMs, files: turnFiles.size })
+  const quest = advance(questsOf(await d.store.get('quests')), { day, isPassed, isCommit: turnCommitted, isDocs: turnDocs, ms: turnMs, files: turnFiles.size, errors: turnErrors })
   saved = { ...saved, extra: saved.extra + quest.xp }
+
+  // three tasks today and not one failed step
+  if (quest.next.dayTasks >= 3 && quest.next.dayErrors === 0) {
+    saved = { ...saved, clean: true }
+  }
   await d.store.set('quests', quest.next)
   const isShown = await isOn(d, 'badges')
   // the card waits while badges are off, and shows once
@@ -327,6 +353,34 @@ const scoreTask = async (d: Dollar, tasks: number) => {
   if (isShown && said !== '') {
     d.ui.toast(said)
   }
+}
+
+/** `/trophies rank`, `/trophies rank 3 Code Wizard` or `/trophies rank 3 reset`. */
+const renameRank = async (d: Dollar, rest: string): Promise<string> => {
+  await loadTally(d)
+  const names = await read(d, ranks)
+  const list = () => RANKS.map((r, i) => `${i + 1}. Level ${r.from}+: ${names[i] || r.name}${names[i] ? ` (was ${r.name})` : ''}`).join('\n')
+  const asked = /^(\d+)\s*(.*)$/.exec(rest)
+
+  if (rest === '' || asked === null) {
+    return `Your ranks:\n${list()}\nRename one: /trophies rank 3 Code Wizard. Put it back: /trophies rank 3 reset.`
+  }
+  const at = Number(asked[1]) - 1
+
+  if (at < 0 || at >= RANKS.length) {
+    return `Choose a rank from 1 to ${RANKS.length}. /trophies rank lists them.`
+  }
+  const wanted = (asked[2] ?? '').trim()
+  const name = wanted.toLowerCase() === 'reset' ? '' : rankName(wanted)
+
+  if (wanted === '' || (name === '' && wanted.toLowerCase() !== 'reset')) {
+    return `Give a name after the number, for example /trophies rank ${at + 1} Code Wizard.`
+  }
+  const next = names.map((x, i) => (i === at ? name : x))
+  await update(d, ranks, () => next)
+  await d.store.set('ranks', next)
+
+  return name === '' ? `Rank ${at + 1} is ${RANKS[at]!.name} again.` : `Rank ${at + 1} is now ${name}.`
 }
 
 const openTrophies = async (d: Dollar) => {
@@ -643,7 +697,7 @@ export const register: Register = on => {
       ['go', 'Launcher: every tool in one searchable panel'],
       ['whatsnew', "What's new, from your commits: /whatsnew [folder] [7d | 30]"],
       ['creature', 'Your creature: /creature [cat | fox | axolotl | robot | dragon | pip | pet | name <new name>]'],
-      ['trophies', 'Profile card, quests, records, badges, stats and your year'],
+      ['trophies', 'Profile, quests, records, badges, stats and your year: /trophies rank to rename ranks'],
     ] as const) {
       await $.command.register({ name, description }).catch(() => undefined)
     }
@@ -703,6 +757,10 @@ export const register: Register = on => {
       turnFiles = new Set()
       turnTests = 'none'
       turnSawFailure = false
+      turnTools = {}
+      turnLangFiles = new Map()
+      turnCreated = 0
+      turnErrors = 0
       turnCommitted = false
       turnDocs = false
       sleepTimer?.cancel()
@@ -773,8 +831,20 @@ export const register: Register = on => {
     if (e.agentId === undefined) {
       await noteAction($, e.tool, String(input.command ?? '')).catch(() => undefined)
     }
+    const isNewFile = e.tool === 'Write' && path !== '' && !(await $.fs.exists(path).catch(() => true))
     const ran = await next(e)
     const isFailed = ran.deny !== undefined || ran.isError === true
+    const plain = toolName(e.tool)
+    turnTools = { ...turnTools, [plain]: (turnTools[plain] ?? 0) + 1 }
+
+    if (isFailed && ran.deny === undefined && e.agentId === undefined) {
+      turnErrors += 1
+    }
+
+    if (path !== '' && !isFailed) {
+      turnLangFiles.set(path, langOf(path))
+      turnCreated += isNewFile ? 1 : 0
+    }
 
     if (e.tool === 'Bash' || e.tool === 'PowerShell') {
       const command = String(input.command ?? '')
@@ -856,6 +926,7 @@ export const register: Register = on => {
       sleepTimer?.cancel()
       sleepTimer = $.clock.after(12_000, () => void setMood($, 'asleep').catch(() => undefined))
     }
+    await countTurn($).catch(() => undefined)
 
     if (e.reason !== 'answer') {
       return next(e)
@@ -1002,11 +1073,16 @@ export const register: Register = on => {
     )
   })
 
-  on('command.run', { command: 'trophies' }, async $ => {
+  on('command.run', { command: 'trophies' }, async ($, e) => {
+    const words = e.args.trim()
+
+    if (/^ranks?\b/i.test(words)) {
+      return { text: await renameRank($, words.replace(/^ranks?\s*/i, '')) }
+    }
     await openTrophies($)
     const { tasks, saved } = await read($, tally)
 
-    return { text: `${titleOf(levelOf(xpOf(tasks, saved)))}, level ${levelOf(xpOf(tasks, saved))}, ${badgesOf(tasks, saved).filter(b => b.isEarned).length} badges. Opened your trophies.` }
+    return { text: `${titleOf(levelOf(xpOf(tasks, saved)), await read($, ranks))}, level ${levelOf(xpOf(tasks, saved))}, ${badgesOf(tasks, saved).filter(b => b.isEarned).length} badges. Opened your trophies.` }
   })
 
   on('ui.render', { component: 'Pane', requestId: TROPHY_PANE }, async ($, e) => {
@@ -1027,12 +1103,14 @@ export const register: Register = on => {
     const year = await read($, stats)
     const slide = await read($, yearSlide)
     const placed = await read($, shelf)
+    const named = await read($, ranks)
+    const month = new Date(await $.clock.now()).getMonth() + 1
     const onShelf = placed.map(id => badges.find(b => b.id === id && b.isEarned)).filter((b): b is (typeof badges)[number] => b !== undefined)
     const top = busiestHour(year)
     const fav = favouriteDay(year)
     const picture =
       shown === 'stats'
-        ? statsSvg(year, isMoving)
+        ? statsSvg(year, isMoving, month)
         : shown === 'year'
           ? yearSvg(year, slide, isMoving)
           : shown === 'quests'
@@ -1041,7 +1119,7 @@ export const register: Register = on => {
           ? recordsSvg(quests, saved, isMoving)
           : shown === 'badges'
             ? wallSvg(tasks, saved, today, isMoving)
-            : profileSvg({ tasks, today, saved, name: pal.name, hat, pet: petSvg('happy', isMoving, await read($, creature), pal.hat, false), shelf: onShelf }, isMoving)
+            : profileSvg({ tasks, today, saved, name: pal.name, hat, pet: petSvg('happy', isMoving, await read($, creature), pal.hat, false), shelf: onShelf, ranks: named }, isMoving)
     // the same facts in words, for screen readers and where drawings cannot show
     const said =
       shown === 'stats'
@@ -1054,7 +1132,7 @@ export const register: Register = on => {
           ? `Most tasks in a day ${quests.bestDay}, longest task ${spanOf(quests.longestMs)}, most files ${quests.mostFiles}, longest streak ${saved.best}.`
           : shown === 'badges'
             ? `Earned: ${badges.filter(b => b.isEarned).map(b => b.name).join(', ') || 'nothing yet'}.`
-            : `${titleOf(level)}, level ${level}, ${xpOf(tasks, saved)} XP, ${tasks} tasks, ${runNow(saved, today)} days in a row.`
+            : `${titleOf(level, named)}, level ${level}, ${xpOf(tasks, saved)} XP, ${tasks} tasks, ${runNow(saved, today)} days in a row.`
     const hundred = shown === 'badges' && tasks >= 100 ? trophySvg(picture.width, isMoving) : null
 
     return (

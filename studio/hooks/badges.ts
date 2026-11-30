@@ -16,11 +16,13 @@ export type Saved = {
   slayer: boolean
   /** the 100th-task card has been shown */
   century: boolean
+  /** a day with three finished tasks and no failed step */
+  clean: boolean
   /** experience from quests and weekly challenges */
   extra: number
 }
 
-export const NOTHING_YET: Saved = { bonus: 0, lastDay: 0, run: 0, best: 0, night: false, early: false, slayer: false, century: false, extra: 0 }
+export const NOTHING_YET: Saved = { bonus: 0, lastDay: 0, run: 0, best: 0, night: false, early: false, slayer: false, century: false, clean: false, extra: 0 }
 
 export const savedOf = (v: unknown): Saved => {
   const raw = (typeof v === 'object' && v !== null ? v : {}) as Record<string, unknown>
@@ -35,6 +37,7 @@ export const savedOf = (v: unknown): Saved => {
     early: raw.early === true,
     slayer: raw.slayer === true,
     century: raw.century === true,
+    clean: raw.clean === true,
     extra: count(raw.extra),
   }
 }
@@ -79,7 +82,7 @@ export const levelOf = (xp: number): number => {
   return level
 }
 
-type Icon = 'flag' | 'star' | 'rocket' | 'trophy' | 'moon' | 'sunrise' | 'bug' | 'crown' | 'flame' | 'calendar' | 'diamond'
+type Icon = 'flag' | 'star' | 'rocket' | 'trophy' | 'moon' | 'sunrise' | 'bug' | 'crown' | 'flame' | 'calendar' | 'diamond' | 'check'
 export type Badge = { id: string; name: string; icon: Icon; color: string; isEarned: boolean; note: string }
 
 export const badgesOf = (tasks: number, s: Saved): Badge[] => {
@@ -100,6 +103,7 @@ export const badgesOf = (tasks: number, s: Saved): Badge[] => {
     badge('streak7', '7-day streak', 'flame', '#FF8F5F', s.best >= 7, counted(s.best, 7)),
     badge('streak30', '30-day streak', 'calendar', '#FF7FB0', s.best >= 30, counted(s.best, 30)),
     badge('level10', 'Level 10', 'diamond', '#4FF0C8', level >= 10, `Level ${level} of 10`),
+    badge('clean', 'Clean day', 'check', '#4FF0C8', s.clean, '3 tasks, no errors', '3 tasks, no errors'),
   ]
 }
 
@@ -133,6 +137,7 @@ const ICONS: Record<Icon, string> = {
   flame: '<path d="M12 1c1 6 8 8 8 14a8 8 0 0 1-16 0c0-3 1-5 3-7 0 3 1 4 3 4-2-4 0-8 2-11z" stroke="none"/>',
   calendar: '<path d="M3 6h18v15H3z" fill="none" stroke-width="2.4" stroke-linejoin="round"/><path d="M3 11h18M8 2v6M16 2v6" fill="none" stroke-width="2.4" stroke-linecap="round"/><path d="M8 15h8v3H8z" stroke="none"/>',
   diamond: '<path d="M6 3h12l5 7-11 12L1 10z" stroke="none"/><path d="M1 10h22M8 10l4 11 4-11" fill="none" stroke="#0D1020" stroke-width="1.2"/>',
+  check: '<circle cx="12" cy="12" r="10.5" stroke="none"/><path d="M7 12.5l3.5 3.5L17 9" fill="none" stroke="#0D1020" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>',
 }
 
 // starts hidden only where movement runs: without it the element is simply there

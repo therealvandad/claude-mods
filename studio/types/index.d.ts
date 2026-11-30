@@ -42,7 +42,7 @@ declare module 'claude-code' {
       tally: Shaped<{
         tasks: number
         today: number
-        saved: { bonus: number; lastDay: number; run: number; best: number; night: boolean; early: boolean; slayer: boolean; century: boolean; extra: number }
+        saved: { bonus: number; lastDay: number; run: number; best: number; night: boolean; early: boolean; slayer: boolean; century: boolean; clean: boolean; extra: number }
         quests: {
           day: number
           dayTasks: number
@@ -55,6 +55,7 @@ declare module 'claude-code' {
           weekDays: number
           weekLastDay: number
           weekPaid: boolean
+          dayErrors: number
           bestDay: number
           longestMs: number
           mostFiles: number
@@ -62,7 +63,8 @@ declare module 'claude-code' {
       }>
       trophy: boolean
       trophyTab: 'profile' | 'quests' | 'records' | 'badges' | 'stats' | 'year'
-      stats: Shaped<{ year: number; tasks: number; hours: number[]; weekdays: number[]; wordsYou: number; wordsClaude: number; bestRun: number; bestFrom: number; bestTo: number }>
+      stats: Shaped<{ year: number; tasks: number; hours: number[]; weekdays: number[]; wordsYou: number; wordsClaude: number; bestRun: number; bestFrom: number; bestTo: number; month: number; tools: Record<string, number>; langs: Record<string, number>; created: number }>
+      ranks: Shaped<string[]>
       shelf: Shaped<string[]>
       yearSlide: number
       under: Shaped<{ tail: string; short: string; trail: string }[]>

@@ -20,12 +20,14 @@ export type Quests = {
   weekDays: number
   weekLastDay: number
   weekPaid: boolean
+  /** failed steps today */
+  dayErrors: number
   bestDay: number
   longestMs: number
   mostFiles: number
 }
 
-export const NO_QUESTS: Quests = { day: 0, dayTasks: 0, tests: false, commit: false, docs: false, week: 0, weekTasks: 0, weekPassed: 0, weekDays: 0, weekLastDay: 0, weekPaid: false, bestDay: 0, longestMs: 0, mostFiles: 0 }
+export const NO_QUESTS: Quests = { day: 0, dayTasks: 0, tests: false, commit: false, docs: false, week: 0, weekTasks: 0, weekPassed: 0, weekDays: 0, weekLastDay: 0, weekPaid: false, dayErrors: 0, bestDay: 0, longestMs: 0, mostFiles: 0 }
 
 export const questsOf = (v: unknown): Quests => {
   const raw = (typeof v === 'object' && v !== null ? v : {}) as Record<string, unknown>
@@ -44,7 +46,7 @@ export const weekOf = (day: number): number => Math.floor((day + 3) / 7)
 
 /** The same record as it stands on a given day: yesterday's quests and last week's counts are gone. */
 export const rolled = (q: Quests, today: number): Quests => {
-  const day = q.day === today ? q : { ...q, day: today, dayTasks: 0, tests: false, commit: false, docs: false }
+  const day = q.day === today ? q : { ...q, day: today, dayTasks: 0, tests: false, commit: false, docs: false, dayErrors: 0 }
 
   return day.week === weekOf(today) ? day : { ...day, week: weekOf(today), weekTasks: 0, weekPassed: 0, weekDays: 0, weekLastDay: 0, weekPaid: false }
 }
@@ -78,7 +80,7 @@ export const isCommitCommand = (command: string): boolean =>
 // Claude's own memory and plan files are not docs you wrote
 export const isDocsPath = (path: string): boolean => !/\/\.claude\//.test(path) && (/\.(md|mdx|rst|adoc)$/i.test(path) || /(^|\/)docs\//i.test(path))
 
-export type Turn = { day: number; isPassed: boolean; isCommit: boolean; isDocs: boolean; ms: number; files: number }
+export type Turn = { day: number; isPassed: boolean; isCommit: boolean; isDocs: boolean; ms: number; files: number; errors?: number }
 
 /** One finished task: the record afterwards, the experience it earned from quests, and what to say. */
 export const advance = (before: Quests, turn: Turn): { next: Quests; xp: number; said: string } => {
@@ -86,6 +88,7 @@ export const advance = (before: Quests, turn: Turn): { next: Quests; xp: number;
   const next: Quests = {
     ...q,
     dayTasks: q.dayTasks + 1,
+    dayErrors: q.dayErrors + (turn.errors ?? 0),
     tests: q.tests || turn.isPassed,
     commit: q.commit || turn.isCommit,
     docs: q.docs || turn.isDocs,
@@ -109,17 +112,35 @@ export const advance = (before: Quests, turn: Turn): { next: Quests; xp: number;
   return { next: isWeekDone ? { ...next, weekPaid: true } : next, xp, said }
 }
 
-const TITLES: readonly [number, string][] = [
-  [25, 'Legend'],
-  [18, 'Wizard'],
-  [12, 'Architect'],
-  [8, 'Engineer'],
-  [5, 'Builder'],
-  [3, 'Tinkerer'],
-  [1, 'Newcomer'],
+/** The seven ranks, lowest first: the level each starts at and its own name. */
+export const RANKS: readonly { from: number; name: string }[] = [
+  { from: 1, name: 'Newcomer' },
+  { from: 3, name: 'Tinkerer' },
+  { from: 5, name: 'Builder' },
+  { from: 8, name: 'Engineer' },
+  { from: 12, name: 'Architect' },
+  { from: 18, name: 'Wizard' },
+  { from: 25, name: 'Legend' },
 ]
 
-export const titleOf = (level: number): string => TITLES.find(([from]) => level >= from)?.[1] ?? 'Newcomer'
+/** Names the person gave the ranks, by rank, '' where the rank keeps its own. */
+export const ranksOf = (v: unknown): string[] =>
+  RANKS.map((_, i) => {
+    const x = Array.isArray(v) ? v[i] : ''
+
+    return typeof x === 'string' ? rankName(x) : ''
+  })
+
+/** A rank name short and plain enough for the card: letters, digits, spaces and a few marks. */
+export const rankName = (v: string): string => [...v.replace(/[^\p{L}\p{M}\p{N} '&.-]/gu, '').replace(/\s+/g, ' ').trim()].slice(0, 18).join('')
+
+export const rankIndex = (level: number): number => RANKS.reduce((at, r, i) => (level >= r.from ? i : at), 0)
+
+export const titleOf = (level: number, names: readonly string[] = []): string => {
+  const at = rankIndex(level)
+
+  return names[at] || RANKS[at]!.name
+}
 
 export const spanOf = (ms: number): string => {
   const seconds = Math.round(ms / 1000)
@@ -162,7 +183,7 @@ const bar = (id: string, y: number, share: number, color: string, isMoving: bool
 
 const centered = (y: number, size: number, color: string, said: string, weight = '400') => text(BANNER_WIDTH / 2, y, size, color, said, `text-anchor="middle" font-weight="${weight}"`)
 
-export type Profile = { tasks: number; today: number; saved: Saved; name: string; hat: string; pet: string; shelf?: readonly Badge[] }
+export type Profile = { tasks: number; today: number; saved: Saved; name: string; hat: string; pet: string; shelf?: readonly Badge[]; ranks?: readonly string[] }
 
 /** The profile card: the creature, the title that comes with the level and the main counts. */
 export const profileSvg = (p: Profile, isMoving: boolean): Picture => {
@@ -185,7 +206,7 @@ export const profileSvg = (p: Profile, isMoving: boolean): Picture => {
     `<circle cx="${middle}" cy="82" r="55" fill="#1B2040"/>`,
     ring,
     pet,
-    show(0.1, centered(186, 38, '#F4F6FF', titleOf(level), '800')),
+    show(0.1, centered(186, titleOf(level, p.ranks).length > 12 ? 30 : 38, '#F4F6FF', safe(titleOf(level, p.ranks), 18), '800')),
     show(0.2, centered(208, 13, '#C3CAE6', `Level ${level} · ${safe(who, 36)}`)),
     bar('pr', 226, (xp - levelStart(level)) / (levelStart(level + 1) - levelStart(level)), '', isMoving),
     centered(256, 11, '#7C83A6', `${xp} XP, ${levelStart(level + 1) - xp} more to level ${level + 1}`),

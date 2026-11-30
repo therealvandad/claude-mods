@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { addFinish, addTyped, busiestHour, dateOf, emptyStats, favouriteDay, hourName, inYear, moveOnShelf, shelfOf, statsOf, statsSvg, wordsIn, yearSvg } from './stats'
+import { addTurn, favouriteTool, langOf, langShares, toolName, addFinish, addTyped, busiestHour, dateOf, emptyStats, favouriteDay, hourName, inYear, moveOnShelf, shelfOf, statsOf, statsSvg, wordsIn, yearSvg } from './stats'
 
 const START = { cwd: '/work/demo', surface: 'desktop', isInteractive: true } as const
 const PANE = { plugin: 'studio', component: 'Pane', requestId: 'studio-trophies', surface: 'desktop', props: { title: 'Trophies', isFocused: true, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} } } as any
@@ -8,7 +8,7 @@ const PANE = { plugin: 'studio', component: 'Pane', requestId: 'studio-trophies'
 const AFTERNOON = new Date(2026, 5, 17, 15, 20).getTime()
 
 const world = (on: (...args: any[]) => unknown, init: Record<string, unknown> = {}) => {
-  const w = { saved: { ...init } as Record<string, unknown> }
+  const w = { saved: { ...init } as Record<string, unknown>, fail: false }
 
   on('command.register', (_: unknown, e: { name: string }) => ({ value: { command: e.name } }))
   on('tool.register', (_: unknown, e: { name: string }) => ({ value: { tool: e.name } }))
@@ -28,11 +28,14 @@ const world = (on: (...args: any[]) => unknown, init: Record<string, unknown> = 
   on('prompt.submit', (_: unknown, e: { text: string }) => ({ text: e.text }))
   on('turn.start', (_: unknown, e: { turnId: string }) => ({ turnId: e.turnId }))
   on('turn.complete', () => ({ text: '' }))
-  on('tool.call', () => ({ result: {}, text: 'ok' }))
+  on('tool.call', () => (w.fail ? { result: {}, isError: true, text: 'no' } : { result: {}, text: 'ok' }))
   on('ui.render', () => ({ type: 'Box', props: {}, children: [] }))
 
   return w
 }
+
+import { rankName, ranksOf, titleOf } from './quests'
+import { badgesOf, NOTHING_YET } from './badges'
 
 const pictures = async (ui: any) => (await ui.findAll({ type: 'Svg' })).map((n: any) => String(n.props.source)).join('\n')
 
@@ -109,4 +112,67 @@ test('typing and finishing tasks count, and the tabs, slides and shelf work', as
   await ui.press({ key: 'trophy-tab-profile' })
   expect(await pictures(ui)).toContain('stroke-dasharray="4 4"')
   await ui.unmount()
+})
+
+test('tools by month, languages by file and files created', () => {
+  expect([toolName('mcp__ccd_turn__update_plan'), toolName('Bash'), langOf('/a/b.tsx'), langOf('/a/Makefile'), langOf('x.PY')]).toEqual(['update_plan', 'Bash', 'TypeScript', 'Other', 'Python'])
+  let s = addTurn(emptyStats(2026), { year: 2026, month: 5, tools: { Bash: 3, Read: 1 }, langs: { TypeScript: 2 }, created: 1 })
+  s = addTurn(s, { year: 2026, month: 5, tools: { Read: 4 }, langs: { Python: 1, CSS: 1, Go: 1, Rust: 1, Other: 2 }, created: 0 })
+  expect(favouriteTool(s, 5)).toEqual({ name: 'Read', n: 5 })
+  expect(favouriteTool(s, 6)).toBeNull()
+  expect(s.created).toBe(1)
+  expect(langShares(s).map(x => x.name)).toEqual(['TypeScript', 'Python', 'CSS', 'Go', 'Other'])
+  expect(langShares(s).at(-1)?.n).toBe(3)
+  // a new month starts the tool counts over, languages stay for the year
+  const june = addTurn(s, { year: 2026, month: 6, tools: { Edit: 1 }, langs: {}, created: 0 })
+  expect([favouriteTool(june, 6)?.name, june.langs.TypeScript]).toEqual(['Edit', 2])
+  expect(statsSvg(s, false, 5).source).toContain('Favourite tool this month')
+  expect(statsSvg(s, false, 5).source).toContain('TypeScript')
+  expect(statsSvg(emptyStats(2026), false, 5).source).toContain('Languages show once Claude edits files')
+})
+
+test('rank names you choose, and the Clean day badge', () => {
+  expect(titleOf(4)).toBe('Tinkerer')
+  expect(titleOf(4, ['', 'Code Wizard'])).toBe('Code Wizard')
+  expect(rankName('  <b>Hero</b> of   the "day"!  ')).toBe('bHerob of the day')
+  expect(ranksOf(['x', 7, 'y'])).toEqual(['x', '', 'y', '', '', '', ''])
+  expect(badgesOf(1, { ...NOTHING_YET, clean: true }).find(b => b.id === 'clean')?.isEarned).toBe(true)
+})
+
+test('a failed step spoils the clean day; three clean tasks earn it; /trophies rank renames', async ($, on) => {
+  mock.clock(on, { now: AFTERNOON })
+  const w = world(on)
+  on('fs.exists', () => ({ value: false }))
+  await $.session.start(START)
+
+  for (let i = 0; i < 3; i += 1) {
+    await $.turn.start({ text: 'go', turnId: `t${i}` })
+    await $.tool.call({ tool: 'Write', tool_use_id: `w${i}`, file_path: `/work/demo/n${i}.ts`, content: 'x' } as any)
+    await $.turn.complete({ answer: 'ok', durationMs: 5, isAborted: false, turnId: `t${i}`, reason: 'answer' } as any)
+  }
+  const kept = statsOf(w.saved.stats)
+  expect([kept.created, kept.langs.TypeScript, kept.tools.Write]).toEqual([3, 3, 3])
+  expect((w.saved.badges as any).clean).toBe(true)
+
+  expect(String(((await $.command.run({ command: 'trophies', args: 'rank 2 Code Wizard' } as any)) as any).text)).toBe('Rank 2 is now Code Wizard.')
+  expect(w.saved.ranks).toEqual(['', 'Code Wizard', '', '', '', '', ''])
+  expect(String(((await $.command.run({ command: 'trophies', args: 'rank' } as any)) as any).text)).toContain('2. Level 3+: Code Wizard (was Tinkerer)')
+  expect(String(((await $.command.run({ command: 'trophies', args: 'rank 9 x' } as any)) as any).text)).toContain('from 1 to 7')
+  expect(String(((await $.command.run({ command: 'trophies', args: 'rank 2 reset' } as any)) as any).text)).toBe('Rank 2 is Tinkerer again.')
+})
+
+test('a failed step today means no Clean day', async ($, on) => {
+  mock.clock(on, { now: AFTERNOON })
+  const w = world(on)
+  on('fs.exists', () => ({ value: true }))
+  await $.session.start(START)
+  w.fail = true
+
+  for (let i = 0; i < 3; i += 1) {
+    await $.turn.start({ text: 'go', turnId: `t${i}` })
+    await $.tool.call({ tool: 'Bash', tool_use_id: `b${i}`, command: 'ls' } as any)
+    w.fail = false
+    await $.turn.complete({ answer: 'ok', durationMs: 5, isAborted: false, turnId: `t${i}`, reason: 'answer' } as any)
+  }
+  expect((w.saved.badges as any).clean).toBe(false)
 })

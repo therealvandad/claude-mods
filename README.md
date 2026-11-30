@@ -21,7 +21,7 @@ Start with the set below. `cockpit` needs `motion` and `settings`; install those
 | `cockpit` | One tabbed cockpit pane (overview, tool timeline, files, todo, history, errors, links, palette) plus a git/spend band, forecasts, shelves and pins | 108 |
 | `helpers` | Quiet helpers: plain-words approvals, delete preview, secret, commit and upload guards, changes and steps panels, time and cost under replies, welcome-back summary, right-click extras, notes and /quietmode | 30 |
 | `sidekick` | Claim checker, loose ends, standing rules, prompt queue, daily summary, project card, running servers, file rewind, sensitive-file and branch warnings, right-click teach and prove | 8 |
-| `studio` | A whiteboard Claude can draw on, a creature above the message box, a task board, before and after views, a note of installs, deletes and websites, a morning briefing and optional reply summaries | 60 |
+| `studio` | A whiteboard Claude can draw on, a creature above the message box, a task board, before and after views, a note of installs, deletes and websites, a morning briefing and optional reply summaries | 64 |
 | `motion` | Calm motion for the interface: eased gauges, number tickers, status typing and pulse, tool-row shimmer and check pops, spring timer ring, idle breathing, test celebration, and a /motion on\|off switch | 26 |
 | `settings` | Shared look-and-feel settings (accent, density, icons, preset) that other mods can read; /cfg to change them | 46 |
 | `mod-manager` | Front door for a collection of mods and other Claude plugins: catalog, installed list, bundles, remote update check, and install/enable/disable/update/uninstall command lines you can copy or run after a two-step confirm | 108 |
@@ -83,7 +83,8 @@ Start with the set below. `cockpit` needs `motion` and `settings`; install those
 - A small creature above the message box: pick a cat, fox, axolotl, robot, dragon or blob with `/creature`
 - The creature walks while Claude works, can be petted and named (`/creature pet`, `/creature name Biscuit`), and unlocks hats as you finish tasks
 - A progress strip above the message box while Claude works: a slim line normally, a big card on hover (click keeps it open) with the step ring, time so far, a time-left guess and a colored timeline of the task
-- `/trophies`: six tabs. Profile (a card with your creature, a title that grows with your level and a trophy shelf of up to five badges you choose), Quests (three daily quests and a weekly challenge for extra XP), Records (personal bests), Badges (a wall of twelve badges, levels and streaks), Stats (your busiest hours and words written by you and by Claude) and Year (five slides of your year so far), with a confetti card at your 100th task (switch: "Badges, levels, streaks and quests"). Counts are kept on your computer; only word counts are kept, never the text
+- `/trophies`: six tabs. Profile (a card with your creature, a title that grows with your level and a trophy shelf of up to five badges you choose), Quests (three daily quests and a weekly challenge for extra XP), Records (personal bests), Badges (a wall of thirteen badges, levels and streaks), Stats (your busiest hours, words written by you and by Claude, the languages Claude edited, your favourite tool this month and files created) and Year (five slides of your year so far). Rename any rank with `/trophies rank 3 Code Wizard`
+, with a confetti card at your 100th task (switch: "Badges, levels, streaks and quests"). Counts are kept on your computer; only word counts are kept, never the text
 
 - Every panel shares one look: the same ground, cards, accent stripe, type sizes and width
 
@@ -144,7 +145,7 @@ These are extras. Many overlap, and installing them all at once makes the app cl
 ## Status
 
 - Built and tested on macOS with Claude Code 2.1.330. Other systems are untested.
-- 2368 automated tests across 49 mods pass; 2 mods have no tests. Tests do not paint the screen, so a passing mod can still look wrong in the app.
+- 2372 automated tests across 49 mods pass; 2 mods have no tests. Tests do not paint the screen, so a passing mod can still look wrong in the app.
 - The safety mods (`tool-guard`, `safety-pro`, `controls`, `control-kit`) and the guards in `helpers` are aids, **not a security boundary**. Do not rely on them to stop a harmful command.
 - The marketplace is named `local-mods`.
 
