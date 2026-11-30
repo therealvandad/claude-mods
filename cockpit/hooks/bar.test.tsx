@@ -1082,4 +1082,9 @@ test('/bar look words with a missing value get a usage line, and colors take spa
   expect(await said('size huge')).toBe('Usage: /bar size small|medium|large')
   expect(await said('goal Off')).toContain('goal cleared')
   expect(await said('deadline OFF')).toBe('Deadline cleared.')
+  expect(await said('atmosphere')).toContain('Atmospheres: off, aurora, stars')
+  // a premium look is already on from the line above, so no reminder
+  expect(await said('atmosphere lava')).toBe('Atmosphere: Lava lamp.')
+  expect(await said('atmosphere fog')).toContain('No atmosphere named "fog"')
+  expect(await said('atmosphere off')).toBe('Atmosphere off.')
 })

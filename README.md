@@ -18,7 +18,7 @@ Start with the set below. `cockpit` needs `motion` and `settings`; install those
 
 | Mod | What it does | Tests |
 | --- | --- | --- |
-| `cockpit` | One tabbed cockpit pane (overview, tool timeline, files, todo, history, errors, links, palette) plus a git/spend band, forecasts, shelves and pins | 108 |
+| `cockpit` | One tabbed cockpit pane (overview, tool timeline, files, todo, history, errors, links, palette) plus a git/spend band, forecasts, shelves and pins | 110 |
 | `helpers` | Quiet helpers: plain-words approvals, delete preview, secret, commit and upload guards, changes and steps panels, time and cost under replies, welcome-back summary, right-click extras, notes and /quietmode | 30 |
 | `sidekick` | Claim checker, loose ends, standing rules, prompt queue, daily summary, project card, running servers, file rewind, sensitive-file and branch warnings, right-click teach and prove | 8 |
 | `studio` | A whiteboard Claude can draw on, a creature above the message box, a task board, before and after views, a note of installs, deletes and websites, a morning briefing and optional reply summaries | 83 |
@@ -39,6 +39,8 @@ Start with the set below. `cockpit` needs `motion` and `settings`; install those
 - A shooting star when a task finishes and confetti when failing tests start passing (`/bar star|confetti on|off`)
 - Colors that follow the time of day, a theme for each project, or a different look each day (`/bar daytime|perproject|daily on|off`)
 - A **Surprise me** button and `/bar surprise` that pick a random premium look
+- `/bar atmosphere` adds a layer over a premium look: northern lights, a starfield that speeds up while Claude works, seasons (snow, petals, fireflies, leaves), weather that follows your tests, a constellation that grows with each action, a grid floor that pulses on tool calls, a lava lamp or faint code rain
+
 - Soundscapes: `/bar sound hum|rain|ocean|forest|cafe`
 - Your own look from two colors: `/bar mylook #ff8800 #00aa88`. Soft sound, off by default: `/bar sound on`, then press the speaker in the title bar
 - Options for the premium looks: `/bar size small|medium|large`, `/bar glass clear|frosted|solid`, `/bar corners soft|sharp`
@@ -152,7 +154,7 @@ These are extras. Many overlap, and installing them all at once makes the app cl
 ## Status
 
 - Built and tested on macOS with Claude Code 2.1.330. Other systems are untested.
-- 2391 automated tests across 49 mods pass; 2 mods have no tests. Tests do not paint the screen, so a passing mod can still look wrong in the app.
+- 2393 automated tests across 49 mods pass; 2 mods have no tests. Tests do not paint the screen, so a passing mod can still look wrong in the app.
 - The safety mods (`tool-guard`, `safety-pro`, `controls`, `control-kit`) and the guards in `helpers` are aids, **not a security boundary**. Do not rely on them to stop a harmful command.
 - The marketplace is named `local-mods`.
 

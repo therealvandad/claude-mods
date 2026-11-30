@@ -1,5 +1,7 @@
 // The plain look: the app's own text and buttons, one row above the prompt, nothing while there is
 // nothing to do, and colour only where it means something (red: failing, amber: needs you).
+import { atmosphereOf } from './atmosphere'
+import type { Atmosphere } from './atmosphere'
 import type { ElementTable } from 'claude-code'
 
 import type { BarButton, BarLive } from './bar'
@@ -9,14 +11,14 @@ import type { LookOptions } from './premium'
 import { scapeOf } from './sound'
 import type { Scape } from './sound'
 
-export type View = { look: 'plain' | 'rich'; clean: boolean; alert: boolean; chat: boolean; chatStyle: 'roomy' | 'clean'; rows: boolean; colors: ColorName; size: LookOptions['size']; glass: LookOptions['glass']; corners: LookOptions['corners']; living: boolean; sound: boolean; mineA: string; mineB: string; daytime: boolean; star: boolean; confetti: boolean; scape: Scape; perProject: boolean; daily: boolean }
+export type View = { look: 'plain' | 'rich'; clean: boolean; alert: boolean; chat: boolean; chatStyle: 'roomy' | 'clean'; rows: boolean; colors: ColorName; size: LookOptions['size']; glass: LookOptions['glass']; corners: LookOptions['corners']; living: boolean; sound: boolean; mineA: string; mineB: string; daytime: boolean; star: boolean; confetti: boolean; scape: Scape; perProject: boolean; daily: boolean; atmosphere: Atmosphere }
 
-export const DEFAULT_VIEW: View = { look: 'plain', clean: false, alert: true, chat: true, chatStyle: 'roomy', rows: true, colors: 'app', size: 'medium', glass: 'frosted', corners: 'soft', living: true, sound: false, mineA: '#ff6ad5', mineB: '#4ad9ff', daytime: false, star: true, confetti: true, scape: 'hum', perProject: false, daily: false }
+export const DEFAULT_VIEW: View = { look: 'plain', clean: false, alert: true, chat: true, chatStyle: 'roomy', rows: true, colors: 'app', size: 'medium', glass: 'frosted', corners: 'soft', living: true, sound: false, mineA: '#ff6ad5', mineB: '#4ad9ff', daytime: false, star: true, confetti: true, scape: 'hum', perProject: false, daily: false, atmosphere: 'off' }
 
 export const viewOf = (raw: unknown): View => {
   const r = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>
 
-  return { look: r.look === 'rich' ? 'rich' : 'plain', clean: r.clean === true, alert: r.alert !== false, chat: r.chat !== false, chatStyle: r.chatStyle === 'clean' ? 'clean' : 'roomy', rows: r.rows !== false, colors: colorName(r.colors), size: r.size === 'small' || r.size === 'large' ? r.size : 'medium', glass: r.glass === 'clear' || r.glass === 'solid' ? r.glass : 'frosted', corners: r.corners === 'sharp' ? 'sharp' : 'soft', living: r.living !== false, sound: r.sound === true, mineA: typeof r.mineA === 'string' ? r.mineA : '#ff6ad5', mineB: typeof r.mineB === 'string' ? r.mineB : '#4ad9ff', daytime: r.daytime === true, star: r.star !== false, confetti: r.confetti !== false, scape: scapeOf(r.scape), perProject: r.perProject === true, daily: r.daily === true }
+  return { look: r.look === 'rich' ? 'rich' : 'plain', clean: r.clean === true, alert: r.alert !== false, chat: r.chat !== false, chatStyle: r.chatStyle === 'clean' ? 'clean' : 'roomy', rows: r.rows !== false, colors: colorName(r.colors), size: r.size === 'small' || r.size === 'large' ? r.size : 'medium', glass: r.glass === 'clear' || r.glass === 'solid' ? r.glass : 'frosted', corners: r.corners === 'sharp' ? 'sharp' : 'soft', living: r.living !== false, sound: r.sound === true, mineA: typeof r.mineA === 'string' ? r.mineA : '#ff6ad5', mineB: typeof r.mineB === 'string' ? r.mineB : '#4ad9ff', daytime: r.daytime === true, star: r.star !== false, confetti: r.confetti !== false, scape: scapeOf(r.scape), perProject: r.perProject === true, daily: r.daily === true, atmosphere: atmosphereOf(r.atmosphere) }
 }
 
 export const CONTEXT_FULL = 80

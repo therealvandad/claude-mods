@@ -1,3 +1,5 @@
+import { ATMOSPHERE_NAMES, atmosphereLayer, atmosphereOf, ATMOSPHERES } from './atmosphere'
+import type { Atmosphere } from './atmosphere'
 import { atom, read, update } from 'claude-code'
 import type { ElementTable, Hook, Register, Timer } from 'claude-code'
 
@@ -653,6 +655,20 @@ const runBar = async (d: Dollar, args: string) => {
 
     return { text: wanted === 'plain' ? 'Plain look: one row, only when there is something to do.' : 'Rich look: the picture strip is back.' }
   }
+  const air = /^atmosphere(?:\s+(\S+))?$/i.exec(args.trim())
+
+  if (air !== null) {
+    const wanted = (air[1] ?? '').toLowerCase()
+    const now = atmosphereOf((await read(d, view)).atmosphere)
+
+    if (wanted === '' || !ATMOSPHERES.includes(wanted as Atmosphere)) {
+      return { text: `${wanted === '' ? '' : `No atmosphere named "${oneLine(air[1] ?? '', 20)}". `}Atmospheres: ${ATMOSPHERES.join(', ')} (now ${now}). They show over a premium look, such as /${barName} colors aurora.` }
+    }
+    const next = await setView(d, { atmosphere: wanted as Atmosphere })
+
+    return { text: wanted === 'off' ? 'Atmosphere off.' : `Atmosphere: ${ATMOSPHERE_NAMES[wanted as Atmosphere]}.${isPremium(colorName(next.colors)) ? '' : ` It shows over a premium look: try /${barName} colors aurora.`}` }
+  }
+
   // a look word with a missing or wrong value gets its own usage line, not "Unknown"
   const lookWord = /^(sound|living|rows|chat|look|style|daytime|star|confetti|perproject|daily|size|glass|corners|mylook)\b/i.exec(args.trim())?.[1]?.toLowerCase()
 
@@ -683,7 +699,7 @@ const runBar = async (d: Dollar, args: string) => {
     const how = await read(d, view)
     const chatNow = how.chat === false ? 'off' : how.chatStyle === 'clean' ? 'clean' : 'roomy'
 
-    return { text: `/${barName} mylook #rrggbb #rrggbb · /${barName} living on|off · /${barName} sound on|off\n/${barName} daytime on|off · /${barName} star on|off · /${barName} confetti on|off\n/${barName} perproject on|off · /${barName} daily on|off · /${barName} sound hum|rain|ocean|forest|cafe\n/${barName} size small|medium|large · glass clear|frosted|solid · corners soft|sharp (premium looks)\n/${barName} surprise\n/${barName} colors ${COLOR_NAMES.join('|')} (now ${colorName(how.colors)})\n/${barName} rows on|off (now ${how.rows === false ? 'off' : 'on'})\n/${barName} chat roomy|clean|off (now ${chatNow})\n/${barName} look plain|rich (now ${how.look})\n${out.text}` }
+    return { text: `/${barName} mylook #rrggbb #rrggbb · /${barName} living on|off · /${barName} sound on|off\n/${barName} daytime on|off · /${barName} star on|off · /${barName} confetti on|off\n/${barName} perproject on|off · /${barName} daily on|off · /${barName} sound hum|rain|ocean|forest|cafe\n/${barName} size small|medium|large · glass clear|frosted|solid · corners soft|sharp (premium looks)\n/${barName} surprise\n/${barName} atmosphere ${ATMOSPHERES.join('|')} (now ${atmosphereOf(how.atmosphere)})\n/${barName} colors ${COLOR_NAMES.join('|')} (now ${colorName(how.colors)})\n/${barName} rows on|off (now ${how.rows === false ? 'off' : 'on'})\n/${barName} chat roomy|clean|off (now ${chatNow})\n/${barName} look plain|rich (now ${how.look})\n${out.text}` }
   }
 
   if (out.isChanged) {
@@ -956,6 +972,7 @@ export const register: Register = on => {
       Row('cp-perproject', 'A theme for each project', how.perProject === true ? 'On' : 'Off', () => setView($, { perProject: how.perProject !== true })),
       Row('cp-daily', 'A different premium look each day', how.daily === true ? 'On' : 'Off', () => setView($, { daily: how.daily !== true })),
       Row('cp-scape', 'Soundscape', scapeOf(how.scape), () => setView($, { sound: true, scape: SCAPES[(SCAPES.indexOf(scapeOf(how.scape)) + 1) % SCAPES.length] })),
+      Row('cp-atmosphere', 'Atmosphere over premium looks', ATMOSPHERE_NAMES[atmosphereOf(how.atmosphere)], () => setView($, { atmosphere: ATMOSPHERES[(ATMOSPHERES.indexOf(atmosphereOf(how.atmosphere)) + 1) % ATMOSPHERES.length]! })),
       Row('cp-daytime', 'Colors follow the time of day', how.daytime === true ? 'On' : 'Off', () => setView($, { daytime: how.daytime !== true })),
       Row('cp-star', 'Shooting star when a task finishes', how.star === false ? 'Off' : 'On', () => setView($, { star: how.star === false })),
       Row('cp-confetti', 'Confetti when failing tests start passing', how.confetti === false ? 'Off' : 'On', () => setView($, { confetti: how.confetti === false })),
@@ -1499,9 +1516,14 @@ export const register: Register = on => {
     const mood = how.living === false ? 'idle' : await read($, moodAtom)
 
     // the hour is read as the scene is drawn, so it moves on whenever the light changes
-    const hour = how.daytime === true ? new Date(await $.clock.now()).getHours() : null
+    const at = new Date(await $.clock.now())
+    const hour = how.daytime === true ? at.getHours() : null
+    const atmosphere = atmosphereOf(how.atmosphere)
+    // the real mood, even with the living backdrop off: weather follows the tests either way
+    const actions = atmosphere === 'constellation' || atmosphere === 'grid' ? (await read($, barLive)).calls : 0
+    const layer = atmosphereLayer(atmosphere, { isMoving, mood: await read($, moodAtom), hour: at.getHours(), month: at.getMonth(), actions })
 
-    return <Svg source={scene(wanted, isMoving, mood, hour)} alt="A slow, soft backdrop" isInteractive />
+    return <Svg source={scene(wanted, isMoving, mood, hour, layer)} alt={atmosphere === 'off' ? 'A slow, soft backdrop' : `A slow, soft backdrop with ${ATMOSPHERE_NAMES[atmosphere].toLowerCase()}`} isInteractive />
   })
 
   // The app keeps its own working row (what it is doing, time, tokens); the step line goes under it.

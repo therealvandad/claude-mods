@@ -321,11 +321,11 @@ export const PREMIUM_NAMES = Object.keys(LOOKS) as PremiumName[]
 export const isPremium = (name: string): name is PremiumName => (PREMIUM_NAMES as string[]).includes(name)
 
 /** The backdrop drawing. Still: the same picture with nothing moving. */
-export const scene = (name: PremiumName, isMoving: boolean, mood: Mood = 'idle', hour: number | null = null): string => {
+export const scene = (name: PremiumName, isMoving: boolean, mood: Mood = 'idle', hour: number | null = null, layer = ''): string => {
   const look = LOOKS[name]
   const style = isMoving ? `<style>${look.motion}@media (prefers-reduced-motion:reduce){*{animation:none}}</style>` : ''
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice">${style}<rect width="1600" height="1000" fill="${look.page}"/>${look.art}${hourTint(hour)}${moodLayer(mood, isMoving)}</svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice">${style}<rect width="1600" height="1000" fill="${look.page}"/>${look.art}${layer}${hourTint(hour)}${moodLayer(mood, isMoving)}</svg>`
 }
 
 export const premiumColors = (name: PremiumName) => {

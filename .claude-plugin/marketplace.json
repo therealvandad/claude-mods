@@ -44,7 +44,7 @@
       "name": "cockpit",
       "source": "./cockpit",
       "description": "One tabbed cockpit pane (overview, tool timeline, files, todo, history, errors, links, palette) plus a git/spend band, forecasts, shelves and pins",
-      "version": "0.18.0"
+      "version": "0.19.0"
     },
     {
       "name": "tool-visuals",
@@ -212,7 +212,7 @@
       "name": "mod-manager",
       "source": "./mod-manager",
       "description": "Front door for a collection of mods and other Claude plugins: catalog, installed list, bundles, remote update check, and install/enable/disable/update/uninstall command lines you can copy or run after a two-step confirm",
-      "version": "0.32.0"
+      "version": "0.33.0"
     },
     {
       "name": "visuals",
