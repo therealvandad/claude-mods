@@ -15,6 +15,8 @@ export const FEATURES: readonly Feature[] = [
   { id: 'needs', label: 'Tone when Claude needs you' },
   { id: 'oops', label: 'Low note when tests or a build fail' },
   { id: 'tada', label: 'Short tune when tests pass' },
+  { id: 'ticks', label: 'A tick for each finished step, rising in pitch' },
+  { id: 'whoosh', label: 'Whoosh when a push goes through' },
   { id: 'footer', label: 'Time and cost under replies' },
   { id: 'summary', label: 'Welcome-back summary' },
   { id: 'question', label: "Highlight Claude's questions" },
@@ -22,6 +24,33 @@ export const FEATURES: readonly Feature[] = [
   { id: 'menu', label: 'Right-click extras' },
   { id: 'tomorrow', label: "Last time's recap" },
 ]
+
+/**
+ * How many steps of the task list a call finished: an update_plan that advances or marks steps done, or a
+ * TodoWrite with more completed items than the last one had.
+ */
+export const stepsDone = (tool: string, input: Record<string, unknown>, doneBefore: number): { finished: number; doneNow: number } => {
+  if (tool === 'mcp__ccd_turn__update_plan') {
+    const done = Array.isArray(input.done) ? input.done.length : 0
+    const items = Array.isArray(input.items) ? (input.items as { status?: unknown }[]) : null
+
+    if (items !== null) {
+      const now = items.filter(i => i?.status === 'completed').length
+
+      return { finished: Math.max(0, now - doneBefore), doneNow: now }
+    }
+
+    return { finished: (input.advance === true ? 1 : 0) + done, doneNow: doneBefore + (input.advance === true ? 1 : 0) + done }
+  }
+
+  if (tool === 'TodoWrite' && Array.isArray(input.todos)) {
+    const now = (input.todos as { status?: unknown }[]).filter(t => t?.status === 'completed').length
+
+    return { finished: Math.max(0, now - doneBefore), doneNow: now }
+  }
+
+  return { finished: 0, doneNow: doneBefore }
+}
 
 export const LONG_TURN_MS = 120_000
 export const SOUND_TURN_MS = 60_000

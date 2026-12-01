@@ -23,6 +23,7 @@ import {
   remember,
   riskyFiles,
   SOUND_TURN_MS,
+  stepsDone,
   spanOf,
   stepsAfter,
   summaryLines,
@@ -45,6 +46,9 @@ type Show = { off: string[]; quiet: boolean }
 const PANE = 'helpers'
 const EDITS = new Set(['Edit', 'Write', 'NotebookEdit'])
 const rung = new Set<string>()
+// steps finished this turn, so each tick is a note higher; the last task list's done count
+let turnSteps = 0
+let doneBefore = 0
 const STEP_TOOLS = new Set(['TodoWrite', 'mcp__ccd_turn__update_plan', 'mcp__ccd_turn__wrap_up'])
 const AWAY_MS = 3 * 3_600_000
 
@@ -402,8 +406,20 @@ const restoreDraft = (d: Dollar, text: string) => {
 /** Every sound, one after the other, so they can be told apart and checked. */
 const playSounds = async (d: Dollar) => {
   await ring(d, 'done', true).catch(() => d.ui.toast('This app did not play the sound.'))
-  ;['needs', 'error', 'tests'].forEach((file, i) => d.clock.after(1300 * (i + 1), () => void ring(d, file, true).catch(() => undefined)))
+  ;['needs', 'error', 'tests', 'whoosh'].forEach((file, i) => d.clock.after(1300 * (i + 1), () => void ring(d, file, true).catch(() => undefined)))
+  // then the step ticks, climbing
+  ;[1, 2, 3, 4, 5, 6, 7, 8].forEach(k => d.clock.after(1300 * 5 + 220 * k, () => void ring(d, `tick${k}`, true).catch(() => undefined)))
 }
+
+/** Each sound on its own, to hear it at the chosen volume. */
+const SOUND_TESTS: readonly { file: string; label: string }[] = [
+  { file: 'done', label: 'Done' },
+  { file: 'needs', label: 'Needs you' },
+  { file: 'error', label: 'Failed' },
+  { file: 'tests', label: 'Tests pass' },
+  { file: 'tick4', label: 'Step tick' },
+  { file: 'whoosh', label: 'Whoosh' },
+]
 
 const askAgain = async (d: Dollar, what: 'simpler' | 'shorter' | 'translate' | 'missed') => {
   const { language } = await read(d, latest)
@@ -455,16 +471,25 @@ export const register: Register = (on, options) => {
       ...FEATURES.map(f => Row(`hp-${f.id}`, f.label, setOff.includes(f.id) || !isOn(how, f.id) ? 'Off' : 'On', () => toggle($, f.id))),
       Row('hp-volume', 'Sound volume', VOLUMES.find(v => v.id === loud.volume)!.name, () => cycleVolume($)),
       Row('hp-hours', 'Quiet hours (no sound)', hoursName(loud.hours), () => cycleHours($)),
-      Row('hp-play', 'Hear all four sounds', 'Play', () => playSounds($)),
+      Row('hp-play', 'Hear every sound', 'Play', () => playSounds($)),
     ].filter(Boolean)
+    const tests = hit('Test one sound') ? (
+      <Box gap="xs" flexWrap="wrap" alignItems="center">
+        <Text>Test one sound:</Text>
+        {SOUND_TESTS.map(t => (
+          <Button key={`hp-test-${t.file}`} label={t.label} onPress={() => ring($, t.file, true)} />
+        ))}
+      </Box>
+    ) : null
 
     return (
       <Box flexDirection="column">
         {await next(e)}
-        {rows.length > 0 && (
+        {(rows.length > 0 || tests !== null) && (
           <Box flexDirection="column" marginTop="md" gap="sm">
             <Text weight="bold">Helpers</Text>
             {rows}
+            {tests}
           </Box>
         )}
       </Box>
@@ -607,6 +632,7 @@ export const register: Register = (on, options) => {
       await update($, changes, () => [])
       await update($, turn, () => ({ usd, failed: 0, isTested: false }))
       rung.clear()
+      turnSteps = 0
       await update($, latest, l => ({ ...l, tail: '', rated: '' as const }))
     }
 
@@ -651,6 +677,23 @@ export const register: Register = (on, options) => {
 
     if (isShell && isFailed && ran.deny === undefined) {
       await update($, turn, t => ({ ...t, failed: t.failed + 1 }))
+    }
+
+    // a finished step of the task list: a tick, a note higher each time
+    if (!isFailed && input.agentId === undefined && isShown(await read($, show), 'ticks')) {
+      const steps = stepsDone(e.tool, input, doneBefore)
+      doneBefore = steps.doneNow
+
+      if (steps.finished > 0) {
+        turnSteps += steps.finished
+        void ring($, `tick${Math.min(8, Math.max(1, turnSteps))}`).catch(() => undefined)
+      }
+    }
+
+    // a push that went through
+    if (isShell && !isFailed && input.agentId === undefined && !rung.has('whoosh') && uploadsOf(command).some(u => u.kind === 'push') && isShown(await read($, show), 'whoosh')) {
+      rung.add('whoosh')
+      void ring($, 'whoosh').catch(() => undefined)
     }
 
     // once a turn each, so a long hunt for a bug does not keep sounding

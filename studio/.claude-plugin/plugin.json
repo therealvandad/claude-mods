@@ -1,6 +1,6 @@
 {
   "name": "studio",
-  "version": "0.24.0",
+  "version": "0.25.0",
   "types": "./types/index.d.ts",
   "description": "A whiteboard Claude can draw on, a creature above the message box, a task board, before and after views, a note of installs, deletes and websites, a morning briefing and optional reply summaries"
 }

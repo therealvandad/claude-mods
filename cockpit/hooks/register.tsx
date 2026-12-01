@@ -569,7 +569,7 @@ const runBar = async (d: Dollar, args: string) => {
 
     return { text: 'My look is on, built from your two colors.' }
   }
-  const scape = /^sound\s+(hum|rain|ocean|forest|cafe)$/i.exec(args.trim())?.[1]?.toLowerCase()
+  const scape = /^sound\s+(hum|rain|ocean|forest|cafe|lofi|thunder|space|train)$/i.exec(args.trim())?.[1]?.toLowerCase()
 
   if (scape !== undefined) {
     await setView(d, { sound: true, scape: scapeOf(scape) })
@@ -674,7 +674,7 @@ const runBar = async (d: Dollar, args: string) => {
 
   if (lookWord !== undefined) {
     const usage: Record<string, string> = {
-      sound: 'sound on|off, or sound hum|rain|ocean|forest|cafe',
+      sound: 'sound on|off, or sound hum|rain|ocean|forest|cafe|lofi|thunder|space|train',
       living: 'living on|off',
       rows: 'rows on|off',
       chat: 'chat roomy|clean|off',
@@ -699,7 +699,7 @@ const runBar = async (d: Dollar, args: string) => {
     const how = await read(d, view)
     const chatNow = how.chat === false ? 'off' : how.chatStyle === 'clean' ? 'clean' : 'roomy'
 
-    return { text: `/${barName} mylook #rrggbb #rrggbb · /${barName} living on|off · /${barName} sound on|off\n/${barName} daytime on|off · /${barName} star on|off · /${barName} confetti on|off\n/${barName} perproject on|off · /${barName} daily on|off · /${barName} sound hum|rain|ocean|forest|cafe\n/${barName} size small|medium|large · glass clear|frosted|solid · corners soft|sharp (premium looks)\n/${barName} surprise\n/${barName} atmosphere ${ATMOSPHERES.join('|')} (now ${atmosphereOf(how.atmosphere)})\n/${barName} colors ${COLOR_NAMES.join('|')} (now ${colorName(how.colors)})\n/${barName} rows on|off (now ${how.rows === false ? 'off' : 'on'})\n/${barName} chat roomy|clean|off (now ${chatNow})\n/${barName} look plain|rich (now ${how.look})\n${out.text}` }
+    return { text: `/${barName} mylook #rrggbb #rrggbb · /${barName} living on|off · /${barName} sound on|off\n/${barName} daytime on|off · /${barName} star on|off · /${barName} confetti on|off\n/${barName} perproject on|off · /${barName} daily on|off · /${barName} sound hum|rain|ocean|forest|cafe|lofi|thunder|space|train\n/${barName} size small|medium|large · glass clear|frosted|solid · corners soft|sharp (premium looks)\n/${barName} surprise\n/${barName} atmosphere ${ATMOSPHERES.join('|')} (now ${atmosphereOf(how.atmosphere)})\n/${barName} colors ${COLOR_NAMES.join('|')} (now ${colorName(how.colors)})\n/${barName} rows on|off (now ${how.rows === false ? 'off' : 'on'})\n/${barName} chat roomy|clean|off (now ${chatNow})\n/${barName} look plain|rich (now ${how.look})\n${out.text}` }
   }
 
   if (out.isChanged) {

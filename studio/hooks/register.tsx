@@ -305,6 +305,9 @@ const wear = async (d: Dollar, hat: Hat) => {
 
 /** Hearts for a few seconds. */
 const petCreature = async (d: Dollar) => {
+  if (await isOn(d, 'noises')) {
+    void d.audio.play({ asset: `sounds/creature-${await read(d, creature)}.wav` }, { gain: 0.8 }).catch(() => undefined)
+  }
   petTimer?.cancel()
   await update(d, friend, f => ({ ...f, isPetted: true }))
   petTimer = d.clock.after(4000, () => void update(d, friend, f => ({ ...f, isPetted: false })).catch(() => undefined))

@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { isBuildCommand, isTestCommand } from './pure'
+import { isBuildCommand, isTestCommand, stepsDone } from './pure'
 import { gainOf, hoursName, hoursOf, isQuietAt, nextOf, rangeOf } from './sounds'
 
 const START = { cwd: '/work/demo', surface: 'desktop', isInteractive: true } as const
@@ -98,4 +98,37 @@ test('volume and quiet hours can be typed', async ($, on) => {
   expect(w.saved.soundVolume).toBe('loud')
   expect(w.saved.soundHours).toBe('23-7')
   expect(await say('quiet off')).toBe('Quiet hours: Off.')
+})
+
+test('steps finished are counted from either kind of task list', () => {
+  expect(stepsDone('mcp__ccd_turn__update_plan', { advance: true }, 0)).toEqual({ finished: 1, doneNow: 1 })
+  expect(stepsDone('mcp__ccd_turn__update_plan', { done: [2, 3], start: 4 }, 1)).toEqual({ finished: 2, doneNow: 3 })
+  expect(stepsDone('mcp__ccd_turn__update_plan', { items: [{ status: 'completed' }, { status: 'in_progress' }] }, 0)).toEqual({ finished: 1, doneNow: 1 })
+  expect(stepsDone('TodoWrite', { todos: [{ status: 'completed' }, { status: 'completed' }] }, 1)).toEqual({ finished: 1, doneNow: 2 })
+  expect(stepsDone('Read', { file_path: 'a' }, 3)).toEqual({ finished: 0, doneNow: 3 })
+})
+
+test('each finished step ticks a note higher, and a push whooshes once', async ($, on) => {
+  mock.clock(on, { now: Date.UTC(2026, 0, 1, 12) })
+  const w = world(on, { soundHours: 'off' })
+  await $.session.start(START)
+  await $.turn.start({ text: 'go', turnId: 't' } as any)
+  await $.tool.call({ tool: 'mcp__ccd_turn__update_plan', tool_use_id: 'p', items: [{ content: 'a', status: 'in_progress' }, { content: 'b', status: 'pending' }] } as any)
+  await $.tool.call({ tool: 'mcp__ccd_turn__update_plan', tool_use_id: 'p', advance: true } as any)
+  await $.tool.call({ tool: 'mcp__ccd_turn__update_plan', tool_use_id: 'p', advance: true } as any)
+  await bash($, 'git push origin main')
+  await bash($, 'git push origin main')
+  // a subagent's steps make no sound
+  await $.tool.call({ tool: 'mcp__ccd_turn__update_plan', tool_use_id: 'p', advance: true, agentId: 'helper' } as any)
+  expect(files(w.played)).toEqual(['tick1', 'tick2', 'whoosh'])
+})
+
+test('ticks and the whoosh can be switched off', async ($, on) => {
+  mock.clock(on, { now: Date.UTC(2026, 0, 1, 12) })
+  const w = world(on, { soundHours: 'off', off: ['ticks', 'whoosh'] })
+  await $.session.start(START)
+  await $.turn.start({ text: 'go', turnId: 't' } as any)
+  await $.tool.call({ tool: 'mcp__ccd_turn__update_plan', tool_use_id: 'p', advance: true } as any)
+  await bash($, 'git push')
+  expect(files(w.played)).toEqual([])
 })

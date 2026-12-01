@@ -107,3 +107,35 @@ test('a name and a hat are kept, and a locked hat stays locked', async ($, on) =
   expect(await pictures(pane)).toContain(hatArt('cap'))
   await pane.unmount()
 })
+
+test('petting plays the creature\'s own noise, unless noises are off', async ($, on) => {
+  mock.clock(on, { now: 1000 })
+  const played: string[] = []
+  on('command.register', (_: unknown, e: { name: string }) => ({ value: { command: e.name } }))
+  on('tool.register', (_: unknown, e: { name: string }) => ({ value: { tool: e.name } }))
+  on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
+  const saved: Record<string, unknown> = { creature: 'fox' }
+  on('store.get', (_: unknown, e: { key: string }) => ({ value: saved[e.key] }))
+  on('store.set', (_: unknown, e: { key: string; value: unknown }) => {
+    saved[e.key] = e.value
+
+    return { value: undefined }
+  })
+  on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  on('fs.read', () => {
+    throw new Error('missing')
+  })
+  on('audio.play', (_: unknown, e: any) => {
+    played.push(String(e.asset ?? e.sound?.asset ?? JSON.stringify(e)))
+
+    return { value: undefined }
+  })
+  on('ui.toast', () => ({ value: undefined }))
+  await $.session.start({ cwd: '/work/demo', surface: 'desktop', isInteractive: true } as any)
+  await $.command.run({ command: 'creature', args: 'pet' } as any)
+  expect(played.join(' ')).toContain('sounds/creature-fox.wav')
+  saved.off = ['noises']
+  await $.session.start({ cwd: '/work/demo', surface: 'desktop', isInteractive: true } as any)
+  await $.command.run({ command: 'creature', args: 'pet' } as any)
+  expect(played).toHaveLength(1)
+})

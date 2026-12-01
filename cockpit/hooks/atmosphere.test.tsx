@@ -3,6 +3,7 @@ import { expect, test } from 'claude-code/testing'
 import { atmosphereLayer, atmosphereOf, ATMOSPHERES, CONSTELLATION_MAX, fireScale, streakOf } from './atmosphere'
 import type { Air } from './atmosphere'
 import { scene } from './premium'
+import { scapeOf, SCAPES, soundFor } from './sound'
 
 const AIR: Air = { isMoving: true, mood: 'idle', hour: 14, month: 5, actions: 3 }
 
@@ -73,4 +74,18 @@ test('the sky follows the hour, the planet the steps, the campfire the streak', 
   // today not started yet: yesterday's run still counts
   expect(streakOf(keys([27, 28, 29]), day(30))).toBe(3)
   expect(streakOf(keys([25, 26]), day(30))).toBe(0)
+})
+
+test('every soundscape plays only while Claude works, with layers the app takes', () => {
+  for (const scape of SCAPES) {
+    const working = soundFor(true, scape)
+    expect((working.ambience?.layers ?? []).length).toBeGreaterThan(0)
+    expect(soundFor(false, scape).ambience).toBeUndefined()
+
+    for (const layer of working.ambience?.layers ?? []) {
+      expect((layer as { gain?: number }).gain ?? 0.5).toBeLessThanOrEqual(1)
+    }
+  }
+  expect(scapeOf('train')).toBe('train')
+  expect(scapeOf('disco')).toBe('hum')
 })
